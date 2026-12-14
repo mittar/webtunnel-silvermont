@@ -1,0 +1,217 @@
+# Profile-guided optimization (PGO) workflow
+
+This guide describes the collection, inspection, optional merging and normalization of GCC and Go profiles, followed by analytical and production builds. See [BUILD.md](BUILD.md) for release commands.
+
+## 1. Build instrumented GEN images
+
+Run from the appropriate Alpha or Beta build context in PowerShell. Use separate working contexts and profiles for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
+
+### Alpha GEN
+
+```powershell
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t alpha:gen -f Dockerfile.alpha.gen .
+docker run --rm --entrypoint /usr/bin/tor alpha:gen --version
+docker save alpha:gen -o alpha_gen.tar
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:gen -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-gen-build-logs.zip'
+```
+
+### Beta GEN
+
+```powershell
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t beta:gen -f Dockerfile.beta.gen .
+docker run --rm --entrypoint /usr/bin/tor beta:gen --version
+docker save beta:gen -o beta_gen.tar
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:gen -c 'cp /build-logs/pgo-build-logs.zip /out/beta-gen-build-logs.zip'
+```
+
+Deploy the GEN image in the intended environment with a writable persistent mount backing `/var/lib/tor/pgo` (or its parent). GEN uses `GCOV_PREFIX=/var/lib/tor/pgo`. The deployment configuration is site-specific and not included here.
+
+## 2. Inspect GCC profiles during collection
+
+Run the following on the Docker host. Set the container name and resolve the host-side PGO directory from its mounts; repeat for each channel. If the persistent mount is on a parent directory, include the appropriate relative `pgo` suffix.
+
+```sh
+container=alpha
+docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' "$container"
+pgo_dir=/absolute/path/to/alpha/pgo
+
+for name in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd; do
+    printf '%-20s ' "$name"
+    find "$pgo_dir/$name" -type f -name '*.gcda' 2>/dev/null | wc -l
+done
+
+find "$pgo_dir" -type f -name '*.gcda' | wc -l
+du -sh "$pgo_dir"
+find "$pgo_dir" -type f -name '*.gcda' | head
+
+# Oldest 50 files (GNU-compatible stat)
+find "$pgo_dir" -type f -name '*.gcda' \
+    -exec stat -c '%Y %y %s %n' {} \; \
+    | sort -n | head -n 50 | cut -d' ' -f2-
+
+docker exec "$container" grep '^GCC_VERSION=' /usr/local/share/tor-pgo/tor-generation.env
+```
+
+The recorded GCC version uses `-dumpfullversion -dumpversion`, which may omit distribution package revisions. Retain the GEN build logs for the complete toolchain information. File counts and ages are useful diagnostics but do not alone prove profile coverage or compatibility.
+
+### Start a fresh collection
+
+Stop the GEN container gracefully first and back up the existing profile directory. Do not delete live profiles while the instrumented process can still write them. After confirming the backup and the correct mount path, clear only the old GCC counter files and restart.
+
+```sh
+# Set container, pgo_dir and backup_dir to verified locations first.
+# backup_dir must be outside pgo_dir and must not exist yet.
+docker stop "$container"
+cp -a "$pgo_dir" "$backup_dir"
+# Proceed only after checking that the backup is complete.
+find "$pgo_dir" -type f -name '*.gcda' -print
+# Explicit destructive step, only after verification:
+# find "$pgo_dir" -type f -name '*.gcda' -delete
+docker start "$container"
+```
+
+## 3. Collect Go CPU profiles
+
+| Channel | GEN pprof port |
+|---|---:|
+| Alpha | 6045 |
+| Beta | 6035 |
+
+The GEN servers listen on all interfaces inside their containers. Keep these diagnostic ports private: bind any published port to loopback or use equivalent restricted access. The commands below assume the endpoints are accessible on the Docker host at the listed loopback ports.
+
+```sh
+curl -fsS http://127.0.0.1:6045/debug/pprof/
+curl -fsS http://127.0.0.1:6035/debug/pprof/
+
+# Choose separate existing output directories for each channel.
+curl -fS -o "$alpha_profile_dir/webtunnel-$(date +%Y%m%d-%H%M).pprof" \
+    'http://127.0.0.1:6045/debug/pprof/profile?seconds=1800'
+curl -fS -o "$beta_profile_dir/webtunnel-$(date +%Y%m%d-%H%M).pprof" \
+    'http://127.0.0.1:6035/debug/pprof/profile?seconds=1800'
+```
+
+These commands collect 30-minute CPU profiles under the running workload. Preserve representative samples separately for Alpha and Beta.
+
+## 4. Stop collection and export GCC profiles
+
+A graceful shutdown allows instrumented processes to flush their remaining GCDA counters. A forced kill may lose pending data. Copy the complete directory only after shutdown, preserving its structure. Use a new destination rather than merging files into an existing export.
+
+```sh
+# Set container, pgo_dir and export_dir for the chosen channel.
+# export_dir must be outside pgo_dir and must not exist yet.
+docker stop "$container"
+cp -a "$pgo_dir" "$export_dir"
+# Check copy success before treating the export as valid.
+docker start "$container"
+```
+
+Transfer the exported directory into the corresponding Windows build context as `pgo/`. Keep the Alpha and Beta data separate. Also transfer the matching Go samples into that context's `pgo/` directory.
+
+## 5. Extract GEN GCNO notes
+
+With `PGO_GCOV_NOTES=1`, both GEN Dockerfiles export seven component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd. Use the notes from the matching GEN build; mismatched GCNO and GCDA files are not valid analysis inputs.
+
+```powershell
+foreach ($channel in @('alpha', 'beta')) {
+    $dir = ".\${channel}-gcov"
+    Expand-Archive -LiteralPath ".\${channel}-gen-build-logs.zip" -DestinationPath $dir -Force
+    foreach ($component in @('tor','openssl','libevent','tcmalloc','zlib','xz','zstd')) {
+        $archive = Join-Path $dir "$component-gcno.tar.gz"
+        if (!(Test-Path -LiteralPath $archive)) { throw "Missing $archive" }
+        tar -xzf $archive -C $dir
+        if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
+    }
+    (Get-ChildItem $dir -Recurse -Filter *.gcno -File).Count
+}
+```
+
+If the channels are maintained in separate contexts, execute the corresponding iteration only. Use clean extraction directories when comparing builds.
+
+## 6. Merge Go pprof samples on Windows
+
+Run separately in each build context. Replace the example image tag with the Go version used for that GEN build; using `golang:latest` is possible but less reproducible. Make sure the input glob includes only original samples, not previous merged profiles.
+
+```powershell
+$goImage = 'golang:latest'
+docker run --rm --pull=always -v "${PWD}\pgo:/work" -w /work $goImage sh -c 'go tool pprof -proto webtunnel-*.pprof > webtunnel_merged.pprof && go tool pprof -text webtunnel_merged.pprof > webtunnel_report.txt'
+if ($LASTEXITCODE -ne 0) { throw 'Go profile merge failed' }
+Copy-Item .\pgo\webtunnel_merged.pprof .\webtunnel_merged.pprof -Force
+```
+
+Alpha and Beta production Dockerfiles use `COPY webtunnel_merged.pprof` from the build context root. Stable does not use Go PGO.
+
+## 7. Optional GCC profile merge and normalization
+
+Keep original exports unchanged. Use a matching `gcov-tool` version and compatible GCC profile formats. For Tor, the project's per-file merge workflow uses:
+
+```text
+pgo/build-tor-old/
+pgo/build-tor-new/
+pgo/build-tor/       # generated output
+```
+
+When the local helper script is available, remove an obsolete generated output only after confirming the old and new input directories and backups are intact:
+
+```powershell
+Remove-Item -Recurse -Force .\pgo\build-tor -ErrorAction SilentlyContinue
+.\merge-tor-pgo.ps1
+```
+
+The documented merge ordering and equal integer weights inside that helper are:
+
+```sh
+gcov-tool merge "$WORK/new" "$WORK/old" -o "$WORK/out" -w 1,1
+```
+
+Do not treat this example as a replacement for the per-file helper: an earlier whole-directory merge could stop on incompatible files after producing partial output. Validate each resulting file and the overall output count. The local library merge workflow uses `mergelibs-ratio-dynamic.ps1`, for example:
+
+```powershell
+.\mergelibs-ratio-dynamic.ps1 -Ratio 1:1 -Target Beta
+```
+
+Integer weights are additive, not a normalized average. A merge of two equally weighted inputs can increase counter magnitudes. Review ARC counters, recorded runs and the serialized 32-bit `sum_max` field, particularly after repeated accumulation or merges. A wrapped summary does not by itself establish that the wider ARC counters overflowed. If normalization is needed, use the validated project-specific normalizer on a copy, preserve nonzero counters and inspect the resulting runs, summary bounds and ARC distributions. Do not assume normalization guarantees compatibility or higher runtime performance.
+
+The helper scripts `merge-tor-pgo.ps1`, `mergelibs-ratio-dynamic.ps1`, `normpgo.py` and `stats.ps1` are referenced as local tools; their source files are not supplied in this repository at the time of writing. Their exact current behavior cannot be reproduced from these commands alone.
+
+## 8. Analytical build before production
+
+Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
+
+### Alpha
+
+```powershell
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t alpha:test -f Dockerfile.alpha.test .
+docker run --rm --entrypoint /usr/bin/tor alpha:test --version
+docker save alpha:test -o alpha_test.tar
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:test -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-test-build-logs.zip'
+Expand-Archive -LiteralPath .\alpha-test-build-logs.zip -DestinationPath .\alpha-test-analysis -Force
+```
+
+### Beta
+
+```powershell
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t beta:export -f Dockerfile.beta.export .
+docker run --rm --entrypoint /usr/bin/tor beta:export --version
+docker save beta:export -o beta_analysis.tar
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:export -c 'cp /build-logs/pgo-build-logs.zip /out/beta-analysis-build-logs.zip'
+Expand-Archive -LiteralPath .\beta-analysis-build-logs.zip -DestinationPath .\beta-analysis-analysis -Force
+```
+
+### Review analysis results
+
+```powershell
+# Set the analysis directory to the extracted log archive.
+Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
+    Select-String -Pattern 'GCDA count|coverage-mismatch|missing-profile|not-found profile'
+
+# Optional, if the local statistics script is available:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\stats.ps1
+```
+
+Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
+
+## 9. Production release
+
+After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Stable production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Stable imports only `pgo/build-tor/`; the current build workflow expects 376 Tor profile files. Its other libraries do not use the Alpha/Beta full-library PGO profiles.
+
+Preserve build logs, source and toolchain metadata, profile provenance and test results for later comparison. Do not publish production profiles or host-specific deployment data as part of this source repository.

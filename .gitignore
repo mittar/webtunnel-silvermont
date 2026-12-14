@@ -1,0 +1,81 @@
+# Local profiling inputs and generated profile data
+/pgo/
+*.gcda
+*.gcno
+*.pprof
+*.profraw
+*.profdata
+
+# Build output, image exports and diagnostic archives
+/build-logs/
+/build-output/
+/out/
+*.tar
+*.tar.gz
+*.zip
+*.log
+*.o
+*.a
+*.so
+*.debug
+*.opt-record.json.gz
+
+# Local credentials and environment configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local editor and OS files
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Local Tor deployment and identity data
+/tor-data/
+/tor-state/
+/state/
+/keys/
+/secrets/
+**/keys/
+**/secrets/
+**/hidden_service/
+**/hidden_services/
+
+torrc
+torrc.local
+compose.override.yml
+compose.override.yaml
+docker-compose.override.yml
+docker-compose.override.yaml
+
+# Tor identity keys
+secret_id_key
+secret_onion_key
+secret_onion_key_ntor
+ed25519_master_id_secret_key
+ed25519_signing_secret_key
+ed25519_master_id_public_key
+ed25519_signing_cert
+
+# Tor operational data
+fingerprint
+fingerprint-ed25519
+hashed-fingerprint
+bridgelines
+bridge-stats
+cached-*
+control_auth_cookie
+extended_orport_auth_cookie
+
+# Private certificates and keystores
+*.p12
+*.pfx
+*.jks
+
+# Docker credentials
+.docker/
