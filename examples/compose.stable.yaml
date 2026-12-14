@@ -1,0 +1,38 @@
+# Example for Linux hosts with a host-side HTTPS reverse proxy.
+# Replace NICKNAME, EMAIL and WEBTUNNEL_URL before deployment.
+services:
+  webtunnel-bridge:
+    image: mittarovo/webtunnel-bridge:silvermont
+    container_name: webtunnel-bridge
+    restart: always
+    network_mode: host
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /etc/tor:rw,noexec,nosuid,size=1m,uid=101,gid=101,mode=0750
+    environment:
+      - NICKNAME=ExampleStable
+      - PT_PORT=127.0.0.1:15000
+      - OR_PORT=127.0.0.1:15001
+      - EMAIL=operator [at] example [dot] com
+      - WEBTUNNEL_URL=https://example.com/your-stable-webtunnel-path
+      - WEBTUNNEL_ENABLE_ADDITIONAL_VARIABLES=1
+      - WEBTUNNELV_ExitRelay=0
+      - WEBTUNNELV_AvoidDiskWrites=1
+      - WEBTUNNELV_ExtraInfoStatistics=1
+      # Optional: disable normal bridge distribution for a private bridge.
+      # - WEBTUNNELV_BridgeDistribution=none
+      # Optional: enable only on a suitably configured IPv6 host.
+      # - WEBTUNNELV_ORPort=[::1]:15001 IPv6Only
+      # - WEBTUNNELV_AssumeReachableIPv6=1
+      # - WEBTUNNELV_ClientUseIPv6=1
+      # - WEBTUNNELV_ClientPreferIPv6ORPort=1
+    volumes:
+      - webtunnel-bridge-state:/var/lib/tor
+    user: "101:101"
+
+volumes:
+  webtunnel-bridge-state:
