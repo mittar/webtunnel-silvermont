@@ -21,6 +21,29 @@ These profiles are not committed. Supply profiles compatible with the source rev
 - `TOR_DEBUG_SYMBOLS=0`: use the offline debug-symbol configuration in the supplied Dockerfiles.
 - `--load`: load the result into the local Docker image store. Tagging and saving do not publish an image.
 
+## OCI image metadata
+
+The runtime stage includes OCI labels and project-specific `io.github.mittar.*` labels. Existing build commands need no changes. Optional build arguments populate additional metadata:
+
+| Argument | Meaning |
+|---|---|
+| `BUILD_VERSION` | Tor version (also OCI image version) |
+| `BUILD_REVISION` | Project repository commit |
+| `BUILD_CREATED` | Image creation timestamp (RFC 3339) |
+| `BUILD_LICENSES` | Verified license identifiers |
+| `BUILD_OPENSSL_VERSION` | Actual OpenSSL version |
+| `BUILD_GCC_VERSION` | Actual GCC version |
+
+Pass these with `--build-arg NAME=value` when the values are known. They are not automatically extracted from compiled binaries and remain empty if omitted. Source references are build configuration metadata, not proof of the exact resolved revision of a moving branch.
+
+Inspect the resulting image:
+
+```powershell
+docker image inspect beta:stable --format '{{json .Config.Labels}}' | ConvertFrom-Json
+```
+
+See [PGO helper scripts](scripts/README.md) for profile preparation and analysis.
+
 ## Alpha
 
 ### Full rebuild
