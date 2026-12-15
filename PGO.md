@@ -142,36 +142,25 @@ Alpha and Beta production Dockerfiles use `COPY webtunnel_merged.pprof` from the
 
 ## 7. Optional GCC profile merge and normalization
 
-Keep original exports unchanged. Use a matching `gcov-tool` version and compatible GCC profile formats. For Tor, the project's per-file merge workflow uses:
+Use the published [PGO helper scripts](scripts/README.md) with compatible GCC 16.2 profiles. Stop collection before processing profiles and preserve original exports.
 
-```text
-pgo/build-tor-old/
-pgo/build-tor-new/
-pgo/build-tor/       # generated output
-```
-
-When the local helper script is available, remove an obsolete generated output only after confirming the old and new input directories and backups are intact:
+On Windows, the default workspace is `C:\Work`, containing `Alpha\pgo` and `Beta\pgo`. Run the following from the scripts directory:
 
 ```powershell
-Remove-Item -Recurse -Force .\pgo\build-tor -ErrorAction SilentlyContinue
-.\merge-tor-pgo.ps1
+.\merge.ps1 -Target Alpha -Ratio '0.5:0.5'
+.\merge.ps1 -Target Beta -Ratio '0.5:0.5'
 ```
 
-The documented merge ordering and equal integer weights inside that helper are:
+The optional `-WorkDir` overrides the workspace. The ratio is Alpha:Beta. Compatible library profiles are averaged per run, while Tor profiles are normalized independently and never merged across instances. Output uses `runs=1` and is written under `PGO-Merged\Alpha` or `PGO-Merged\Beta`. Input profiles remain unchanged. Validate the output before using it in a build.
+
+For standalone Linux normalization, use [normpgo.py](scripts/normpgo.py):
 
 ```sh
-gcov-tool merge "$WORK/new" "$WORK/old" -o "$WORK/out" -w 1,1
+python3 normpgo.py --targetdir /absolute/path/to/alpha/pgo --test
+python3 normpgo.py --targetdir /absolute/path/to/alpha/pgo
 ```
 
-Do not treat this example as a replacement for the per-file helper: an earlier whole-directory merge could stop on incompatible files after producing partial output. Validate each resulting file and the overall output count. The local library merge workflow uses `mergelibs-ratio-dynamic.ps1`, for example:
-
-```powershell
-.\mergelibs-ratio-dynamic.ps1 -Ratio 1:1 -Target Beta
-```
-
-Integer weights are additive, not a normalized average. A merge of two equally weighted inputs can increase counter magnitudes. Review ARC counters, recorded runs and the serialized 32-bit `sum_max` field, particularly after repeated accumulation or merges. A wrapped summary does not by itself establish that the wider ARC counters overflowed. If normalization is needed, use the validated project-specific normalizer on a copy, preserve nonzero counters and inspect the resulting runs, summary bounds and ARC distributions. Do not assume normalization guarantees compatibility or higher runtime performance.
-
-The helper scripts `merge-tor-pgo.ps1`, `mergelibs-ratio-dynamic.ps1`, `normpgo.py` and `stats.ps1` are referenced as local tools; their source files are not supplied in this repository at the time of writing. Their exact current behavior cannot be reproduced from these commands alone.
+The first command is a dry run; the second modifies profiles and creates a backup beside the script. Omitting `--targetdir` retains automatic Synology path detection. Recovery of wrapped 32-bit `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). A wrapped summary does not by itself establish that the wider ARC counters overflowed. Normalization does not guarantee profile compatibility or improved performance.
 
 ## 8. Analytical build before production
 
@@ -204,8 +193,10 @@ Expand-Archive -LiteralPath .\beta-analysis-build-logs.zip -DestinationPath .\be
 Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
     Select-String -Pattern 'GCDA count|coverage-mismatch|missing-profile|not-found profile'
 
-# Optional, if the local statistics script is available:
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\stats.ps1
+# Run from the scripts directory; select the matching workspace:
+py -3 stats.py --root 'C:\Work\Alpha' --require-lto
+# For Beta, specify its actual analysis log archive if named differently:
+py -3 stats.py --root 'C:\Work\Beta' --input 'C:\Work\Beta\beta-analysis-build-logs.zip' --require-lto
 ```
 
 Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
