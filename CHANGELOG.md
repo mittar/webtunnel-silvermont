@@ -22,6 +22,7 @@ The 2026-12-14 normalization and GCC revision comparisons describe validated dev
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-15 | PGO | implemented | Published `scripts/sanitizepgo.py` for GCC 16.2 GCDA archive sanitization, supporting Tor and any combination of supported library profiles. Preserves ARC and indirect-call profiles, function identifiers, checksums and summary counters while clearing other value profiles and first-execution ordering by default. Original archives remain unchanged. |
 | 2026-12-15 | STABLE / PGO | implemented | Added public `pgo/build-tor.zip` with 376 sanitized Tor GCDA files; retained ARC and indirect-call profiles and cleared other value profiles and first-execution ordering. Original production profiles remain private. |
 | 2026-12-15 | STABLE / PGO / LTO | verified | Recorded successful build with sanitized Tor profiles: `.text` 5,906,876 → 5,905,852 B (−1,024 B); ELF file 9,549,496 → 9,545,664 B (−3,832 B). Dynamic symbols (273), relocations (20,442), PIE and absence of GCOV symbols unchanged. Runtime performance equivalence has not been measured. |
 | 2026-12-15 | COMMON / DOCS | implemented | Adopted the MIT License for original project files, with copyright attributed to mittarovo. Third-party component licenses remain unchanged. |
