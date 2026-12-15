@@ -1,4 +1,4 @@
-# PGO helper scripts
+# Build and PGO helper scripts
 
 Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Keep original collected profiles, backups and diagnostic archives private. Use sanitized profile archives for public distribution.
 
@@ -87,3 +87,35 @@ py -3 sanitizepgo.py pgo.zip pgo-public.zip --keep-time
 The script verifies the sanitized GCDA structure and preserved counters before writing the output archive. The input archive remains unchanged, and an existing output archive is not overwritten.
 
 Sanitization does not merge or normalize profiles.
+
+## Set-WebTunnelImageLabels.ps1
+
+Requires Windows PowerShell 5.1+ and Docker with Linux containers and Buildx. The target image must already exist in the local Docker image store.
+
+Run from the repository root after exporting the corresponding build-log ZIP:
+
+```powershell
+.\scripts\Set-WebTunnelImageLabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
+.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
+.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
+```
+
+The script reads `tor-tests.log`, `runtime-validation.log` and `tor-source.log` from the supplied ZIP archive.
+
+It updates the following labels:
+
+- `org.opencontainers.image.version`
+- `io.github.mittar.tor.version`
+- `io.github.mittar.tor.ref`
+- `io.github.mittar.tor.commit`
+- `io.github.mittar.openssl.version`
+- `io.github.mittar.gcc.version`
+- `io.github.mittar.gcc.package.version`
+
+Before updating the image, the script verifies source commit consistency, the Tor executable version and commit, and the SHA256 hash of the embedded build-log ZIP.
+
+The script performs a metadata-only build, replaces the specified local image tag and verifies the updated labels and unchanged RootFS layers. The image ID may change. Other labels are inherited from the original image.
+
+Run the script before release tagging and TAR export. Do not continue the release workflow if verification fails. The script does not publish images to Docker Hub.
+
+See [BUILD.md](../BUILD.md) for the complete release workflows.
