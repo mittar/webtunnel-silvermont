@@ -54,7 +54,7 @@ See [PGO.md](PGO.md) for profile generation, collection, merging and analytical 
 Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
 ```
 
-Extract into a clean profile directory before building. ARC and indirect-call profiles are retained; other value profiles and first-execution ordering are cleared to reduce disclosure of runtime operand values. Aggregate workload characteristics remain visible. See [PGO.md](PGO.md#10-public-sanitized-tor-profiles) for details and compatibility requirements.
+Extract into a clean profile directory before building. ARC and indirect-call profiles are retained; other value profiles and first-execution ordering are cleared, removing the recorded operand values from those profiles. See [PGO.md](PGO.md#10-public-sanitized-tor-profiles) for details and compatibility requirements.
 
 Original production profiles, library and Go profiles, image archives and generated logs are not included. Alpha/Beta full PGO builds still require compatible locally supplied profile data. The public archive does not guarantee byte-identical reproduction of published images.
 
