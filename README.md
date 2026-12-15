@@ -48,4 +48,24 @@ See [PGO.md](PGO.md) for profile generation, collection, merging and analytical 
 
 The final PGO builds require compatible locally supplied profile data. Production profile data, image archives and generated logs are not included in this repository. A fresh clone alone is therefore not sufficient to reproduce the published PGO images.
 
+## OCI image metadata
+
+All five Dockerfile variants define OCI image labels in the final runtime stage. These identify the project, build variant, dependency source references, pinned commits where available, CPU target, and PGO/LTO configuration. Optional version, revision, creation date and license labels can be supplied at build time; otherwise they remain empty.
+
+```powershell
+docker image inspect mittarovo/webtunnel-bridge:silvermont --format '{{json .Config.Labels}}' | ConvertFrom-Json
+```
+
+See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments. Labels do not change the compiled binaries.
+
+## PGO helper scripts
+
+| Script | Purpose |
+|---|---|
+| [merge.ps1](scripts/merge.ps1) | Weighted library profile averaging and independent Tor normalization; optional `-WorkDir` (default `C:\Work`) |
+| [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization, with Synology defaults and optional `--targetdir` |
+| [stats.py](scripts/stats.py) | PGO, GCNO/GCDA and LTO/IPA analysis |
+
+See [script documentation](scripts/README.md) for requirements, examples and safety precautions.
+
 This is an independently maintained build project, not an official Tor Project distribution. Third-party components retain their respective licenses; licensing of the project's own files has not yet been selected.
