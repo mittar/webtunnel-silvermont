@@ -10,7 +10,15 @@ The commands below reproduce the supplied Windows PowerShell build workflow. Run
 | `Dockerfile.beta.export` | `pgo/`, `webtunnel_merged.pprof` |
 | `Dockerfile.beta.stable` | `pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
 
-These profiles are not committed. Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`.
+Sanitized Tor profiles for Stable are available in [pgo/build-tor.zip](pgo/build-tor.zip). Alpha and Beta full PGO builds require locally supplied profiles. Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`.
+
+To prepare the public Stable profiles, extract the archive from the repository root into a clean `pgo/` directory:
+
+```powershell
+Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
+```
+
+The resulting `pgo/build-tor/` directory is ready for the Stable build.
 
 ## Build options
 
