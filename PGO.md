@@ -205,4 +205,16 @@ Check individual compiler logs and PGO statistics as well as the Tor completion 
 
 After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Stable production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Stable imports only `pgo/build-tor/`; the current build workflow expects 376 Tor profile files. Its other libraries do not use the Alpha/Beta full-library PGO profiles.
 
-Preserve build logs, source and toolchain metadata, profile provenance and test results for later comparison. Do not publish production profiles or host-specific deployment data as part of this source repository.
+Preserve build logs, source and toolchain metadata, profile provenance and test results for later comparison. Keep original production profiles and host-specific deployment data private.
+
+## 10. Public sanitized Tor profiles
+
+The repository provides [pgo/build-tor.zip](pgo/build-tor.zip), containing 376 sanitized GCC 16.2 GCDA files derived from the Beta production workload, intended primarily for `Dockerfile.beta.stable`. Extract from the repository root into a clean `pgo/` directory (do not mix with older profiles):
+
+```powershell
+Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
+```
+
+The resulting `pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization reduces disclosure of runtime operand values but does not guarantee anonymity: aggregate workload characteristics remain visible.
+
+Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The public archive supplies Tor profiles only, not the library or Go profiles required for the full Alpha/Beta PGO workflow. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
