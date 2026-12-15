@@ -215,6 +215,6 @@ The repository provides [pgo/build-tor.zip](pgo/build-tor.zip), containing 376 s
 Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
 ```
 
-The resulting `pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization reduces disclosure of runtime operand values but does not guarantee anonymity: aggregate workload characteristics remain visible.
+The resulting `pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
 
 Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The public archive supplies Tor profiles only, not the library or Go profiles required for the full Alpha/Beta PGO workflow. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
