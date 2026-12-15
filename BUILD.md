@@ -175,8 +175,8 @@ Adjust test parallelism and timeouts:
 | Argument | Default | Availability | Description |
 |---|---|---|---|
 | `PGO_MODE` | `generate` / `use` | Alpha/Beta | PGO mode selected by the Dockerfile variant |
-| `PGO_GCOV_NOTES` | `0` | GEN | `1` exports matching GCC `.gcno` notes |
-| `PGO_OPT_RECORD` | `0` | Profile-use builds | `1` enables optimization record collection |
+| `PGO_GCOV_NOTES` | `0` | GEN | `1` exports matching GCC `.gcno` notes and enables the compiler/linker audit |
+| `PGO_OPT_RECORD` | `0` | Profile-use builds | `1` enables optimization records and the compiler/linker audit |
 | `NO_MISMATCH` | `0` | Profile-use builds | `0` keeps coverage mismatches fatal; `1` downgrades them to warnings |
 | `PGO_EXPECTED_PROFILE_COUNT` | `0` | Profile-use builds | Expected Tor GCDA count; `0` selects automatic count mode |
 | `PGO_MIN_PROFILE_COUNT` | `100` | Profile-use builds | Minimum accepted Tor profile count |
@@ -192,6 +192,8 @@ Stable uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
 
 For the supplied public Stable archive, use `PGO_EXPECTED_PROFILE_COUNT=376`.
+
+The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching Alpha/Beta full-PGO GEN and profile-use logs with `stats.py` as described in [PGO.md](PGO.md). For Stable, inspect the raw audit in `beta-stable-build-logs.zip`; the full `stats.py` analysis requires optimizer archives for all seven GCC-PGO components.
 
 #### Tor debug-symbol configuration
 
@@ -249,6 +251,14 @@ The runtime stage includes OCI labels and project-specific `io.github.mittar.*` 
 | `BUILD_LICENSES` | License metadata; defaults to a reference to the bundled license documentation |
 | `BUILD_OPENSSL_VERSION` | Actual OpenSSL version |
 | `BUILD_GCC_VERSION` | Actual GCC version |
+| `BUILD_LIBEVENT_VERSION` | Actual Libevent version |
+| `BUILD_GLIBC_VERSION` | Actual glibc version |
+| `BUILD_ZLIB_VERSION` | Actual zlib-ng version |
+| `BUILD_XZ_VERSION` | Actual XZ/liblzma version |
+| `BUILD_ZSTD_VERSION` | Actual Zstd version |
+| `BUILD_GPERFTOOLS_VERSION` | Actual gperftools/TCMalloc version |
+| `BUILD_WEBTUNNEL_VERSION` | Actual WebTunnel version |
+| `BUILD_GO_VERSION` | Actual Go version |
 
 Pass these with `--build-arg NAME=value` when the values are known. By default, version labels refer to the embedded build logs, and the license label refers to `/usr/share/licenses/tor-webtunnel/README.txt`. `BUILD_REVISION` and `BUILD_CREATED` remain empty if omitted. Source references are build configuration metadata, not proof of the exact resolved revision of a moving branch.
 
@@ -256,7 +266,7 @@ Pass these with `--build-arg NAME=value` when the values are known. By default, 
 
 Use [setlabels.ps1](scripts/setlabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts the actual Tor, OpenSSL and GCC versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
 
-The script updates seven selected labels on the local image and verifies that its RootFS layers remain unchanged. Other labels are inherited from the original image. The image ID may change because its configuration metadata changes.
+The script updates seven selected labels on the local image and verifies that its RootFS layers remain unchanged. Other labels, including the eight additional dependency version labels, are inherited from the original image. Supply the corresponding `BUILD_*_VERSION` arguments at build time to replace their default build-log references. The image ID may change because its configuration metadata changes.
 
 Run the following release workflows from the repository root. Stop the release workflow if the metadata update fails.
 

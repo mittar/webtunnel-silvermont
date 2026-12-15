@@ -195,11 +195,13 @@ Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
 
 # Run from the scripts directory; select the matching workspace:
 py -3 stats.py --root 'C:\Work\Alpha' --require-lto
-# For Beta, specify its actual analysis log archive if named differently:
+# Beta defaults to beta-export-build-logs.zip; specify the separate analysis archive here:
 py -3 stats.py --root 'C:\Work\Beta' --input 'C:\Work\Beta\beta-analysis-build-logs.zip' --require-lto
 ```
 
 Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
+
+GEN builds with `PGO_GCOV_NOTES=1` and analytical builds with `PGO_OPT_RECORD=1` also capture a report-only compiler/linker audit. Use the matching GEN ZIP (or GEN image TAR) and profile-use ZIP. In the generated statistics archive, review `audit/summary.txt`, `audit/gen-test-pairing-coverage.csv`, `audit/gen-test-flag-differences.csv`, `audit/producer-coverage.csv`, `audit/gen-test-link-libraries.csv` and `audit/glibc-provenance.csv`. Original audit evidence is retained separately for both phases. Pairing compares selected flags; it is not proof of full command equivalence. Link-time glibc provenance and runtime resolution are reported separately. Keep raw logs, audit evidence and original profiles private.
 
 ## 9. Production release
 

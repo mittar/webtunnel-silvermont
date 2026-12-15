@@ -25,17 +25,17 @@
 # ==========================================
 
 ARG OPENSSL_REF=master
-ARG OPENSSL_COMMIT=eee4f3b9cfa5b3fa001620147c5717764a5e6889
+ARG OPENSSL_COMMIT=f415f710da905cf60c35588fbbdef647dbef07c5
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=f7a73b9521d07c22a72c262b3c7a55a5ad23245e
+ARG GLIBC_COMMIT=99fe2488cf890734b900bc825183f80e59c62fa8
 ARG ZLIB_REF=develop
 ARG ZLIB_COMMIT=5fac6a74814312fbaffeeb0f3ac7ee87a30ed8cf
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=2d3a46fece92b33e9f2ae111992fef5c49d9c51b
+ARG ZSTD_COMMIT=3df9f4d4bea252034dc9058def12fdcbe098c7ad
 ARG GPERFTOOLS_REF=master
 ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
@@ -465,6 +465,7 @@ FROM tor-source AS glibc-builder
 
 ARG GLIBC_REF
 ARG GLIBC_COMMIT
+ARG PGO_GCOV_NOTES
 ARG TESTS
 ARG GLIBC_RUN_TESTS
 ARG GLIBC_TIMEOUTFACTOR=5
@@ -496,7 +497,11 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         set -euo pipefail; \
         # Keep compiler diagnostics on stderr; suppress only routine archive-member stdout.
         glibc_make() { \
-            make --silent --no-print-directory "$@" | sed -u -E '/^[ar] - \/build-glibc\/[^[:space:]]+$/d'; \
+            if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+                make --no-print-directory "$@" | sed -u -E '/^[ar] - \/build-glibc\/[^[:space:]]+$/d'; \
+            else \
+                make --silent --no-print-directory "$@" | sed -u -E '/^[ar] - \/build-glibc\/[^[:space:]]+$/d'; \
+            fi; \
         }; \
         case "${RUN_TESTS}" in 0|1) ;; *) echo "ERROR: GLIBC_RUN_TESTS/TESTS must be 0 or 1"; exit 2 ;; esac; \
         case "${GLIBC_TIMEOUTFACTOR}" in \
@@ -780,7 +785,17 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
         echo "------------------------------------------------------------"; \
-        cmake --build build --parallel "$(nproc)"; \
+        mkdir -p /build-logs/audit; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+            if [ -s build/compile_commands.json ]; then \
+                cp build/compile_commands.json /build-logs/audit/zlib-compile-commands.json; \
+            else echo "WARNING: zlib compile_commands.json missing"; fi; \
+        fi; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+            cmake --build build --parallel "$(nproc)" --verbose; \
+        else \
+            cmake --build build --parallel "$(nproc)"; \
+        fi; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             echo; \
             echo "------------------------------------------------------------"; \
@@ -942,7 +957,11 @@ RUN RUN_TESTS="${XZ_RUN_TESTS:-${TESTS}}"; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
         echo "------------------------------------------------------------"; \
-        make -j"$(nproc)"; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+            make V=1 -j"$(nproc)"; \
+        else \
+            make -j"$(nproc)"; \
+        fi; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             echo; \
             echo "------------------------------------------------------------"; \
@@ -1104,7 +1123,10 @@ RUN RUN_TESTS="${ZSTD_RUN_TESTS:-${TESTS}}"; \
         echo "------------------------------------------------------------"; \
         echo "CONFIGURE"; \
         echo "------------------------------------------------------------"; \
+        AUDIT_CMAKE_ARGS=(); \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then AUDIT_CMAKE_ARGS+=(-DCMAKE_EXPORT_COMPILE_COMMANDS=ON); fi; \
         cmake -S build/cmake -B build-silvermont -G Ninja \
+            "${AUDIT_CMAKE_ARGS[@]}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
             -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
@@ -1128,7 +1150,17 @@ RUN RUN_TESTS="${ZSTD_RUN_TESTS:-${TESTS}}"; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
         echo "------------------------------------------------------------"; \
-        cmake --build build-silvermont --parallel "$(nproc)"; \
+        mkdir -p /build-logs/audit; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+            if [ -s build-silvermont/compile_commands.json ]; then \
+                cp build-silvermont/compile_commands.json /build-logs/audit/zstd-compile-commands.json; \
+            else echo "WARNING: zstd compile_commands.json missing"; fi; \
+        fi; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+            cmake --build build-silvermont --parallel "$(nproc)" --verbose; \
+        else \
+            cmake --build build-silvermont --parallel "$(nproc)"; \
+        fi; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             echo; \
             echo "------------------------------------------------------------"; \
@@ -1318,7 +1350,11 @@ RUN RUN_TESTS="${LIBEVENT_RUN_TESTS:-${TESTS}}"; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
         echo "------------------------------------------------------------"; \
-        make -j"$(nproc)"; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+            make V=1 -j"$(nproc)"; \
+        else \
+            make -j"$(nproc)"; \
+        fi; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             echo; \
             echo "------------------------------------------------------------"; \
@@ -1547,6 +1583,8 @@ COPY --from=libevent-builder \
     /build-logs/libevent-build.log
 COPY --from=tcmalloc-builder /build-logs/tcmalloc-build.log /build-logs/tcmalloc-build.log
 COPY --from=tcmalloc-builder /build-logs/tcmalloc-test-suite.log /build-logs/tcmalloc-test-suite.log
+COPY --from=zlib-builder /build-logs/audit/ /build-logs/audit/
+COPY --from=zstd-builder /build-logs/audit/ /build-logs/audit/
 
 # Matching gcov notes for every GCC-PGO component.  Each source directory
 # exists even when PGO_GCOV_NOTES=0; in that case it is simply empty.
@@ -1662,6 +1700,14 @@ RUN LOG="/build-logs/tor-source.log"; \
             echo "Tor export policy: upstream -rdynamic check removed; other linker flags unchanged"; \
         else \
             echo "Tor export policy: upstream -rdynamic retained"; \
+        fi; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+            mkdir -p /build-logs/audit; \
+            TOR_APP_INCLUDE_AM="src/app/include.am"; \
+            if grep -Eq '^src_app_tor_LDFLAGS[[:space:]]*=' "${TOR_APP_INCLUDE_AM}"; then \
+                printf '\n# Final Tor-only linker audit\nsrc_app_tor_LDFLAGS += %s\n' \
+                    "-Wl,-t,-t -Wl,-Map=/build-logs/audit/tor-link.map,--cref" >> "${TOR_APP_INCLUDE_AM}"; \
+            else echo "WARNING: Tor linker audit could not find src_app_tor_LDFLAGS"; fi; \
         fi; \
         ./autogen.sh; \
         echo; \
@@ -2329,6 +2375,320 @@ RUN set -euo pipefail; \
         test -n "$(find "/licenses/${component}" -type f -print -quit)"; \
     done
 
+# Optional linker provenance and compiler command audit (report-only).
+RUN <<'TOR_BUILD_AUDIT'
+set -eu
+if [ "${PGO_GCOV_NOTES}" != "1" ]; then
+    rmdir /build-logs/audit 2>/dev/null || true
+    exit 0
+fi
+mkdir -p /build-logs/audit
+export AUDIT_PHASE=GEN TOR_DEBUG_SYMBOLS
+if ! python3 - <<'PY_AUDIT'
+import csv
+import json
+import re
+import shlex
+from collections import Counter
+from pathlib import Path
+import os
+import posixpath
+
+root = Path('/build-logs')
+audit = root / 'audit'
+phase = os.environ['AUDIT_PHASE']
+audit.mkdir(exist_ok=True)
+components = ('openssl', 'tcmalloc', 'glibc', 'zlib', 'xz', 'zstd', 'libevent', 'tor')
+compiler = re.compile(r'(?:.*/)?(?:[\w.-]+-)?(?:gcc|g\+\+|cc|c\+\+)(?:-\d+(?:\.\d+)*)?$')
+source = re.compile(r'\.(?:c|cc|cpp|cxx|C|S|s)$')
+
+def tsv(name, header, rows):
+    with (audit / name).open('w', encoding='utf-8', newline='') as f:
+        w = csv.writer(f, delimiter='\t', lineterminator='\n')
+        w.writerow(header)
+        w.writerows(rows)
+
+def tokenize(line):
+    try:
+        return shlex.split(line, posix=True)
+    except ValueError:
+        return []
+
+# A compiler command can span lines. Automake's trailing &&\ ends the
+# compiler invocation, not the argument list: the following mv is a new command.
+def command_lines(text):
+    pending = ''
+    start = 0
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not pending:
+            start = n
+            line = re.sub(r'^\[\d+/\d+\]\s*', '', line)
+            if line.startswith(('libtool: compile:', 'libtool: link:')):
+                line = line.split(':', 2)[2].strip()
+            first = line.split(None, 1)[0] if line else ''
+            if not compiler.fullmatch(first):
+                continue
+        line = pending + line
+        if re.search(r'(?:&&|\|\||;)\s*\\$', line):
+            yield start, re.sub(r'(?:&&|\|\||;)\s*\\$', '', line).rstrip()
+            pending = ''
+        elif line.endswith('\\'):
+            pending = line[:-1] + ' '
+        else:
+            yield start, line
+            pending = ''
+    if pending:
+        # Preserve evidence of a truncated command instead of hiding it.
+        yield start, pending + '\\'
+
+# Expand Tor response files from the actual build tree, without executing shell
+# substitutions. Other components' build trees are not in this stage.
+def expand_response(args, comp, loc, issues):
+    if comp != 'tor':
+        for arg in args:
+            if arg.startswith('@'):
+                issues.append((comp, loc, 'RESPONSE_UNRESOLVED', 'response', arg))
+        return args
+    def expand(values, active):
+        expanded = []
+        for arg in values:
+            if not arg.startswith('@') or len(arg) == 1:
+                expanded.append(arg)
+                continue
+            path = (Path('/build-tor') / arg[1:]).resolve()
+            try:
+                if path in active or len(active) >= 16 or not path.is_relative_to(Path('/build-tor')):
+                    raise ValueError('outside Tor tree, recursive or too deeply nested')
+                tokens = shlex.split(path.read_text(encoding='utf-8'), posix=True)
+            except (OSError, ValueError, UnicodeError) as exc:
+                issues.append((comp, loc, 'RESPONSE_UNRESOLVED', 'response', f'{arg}: {exc}'))
+                expanded.append(arg)
+            else:
+                expanded.extend(expand(tokens, active | {path}))
+        return expanded
+    return expand(args, set())
+
+def flag_groups(args):
+    groups = {}
+    def add(key, arg):
+        groups.setdefault(key, []).append(arg)
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ('-D', '-U') and i + 1 < len(args):
+            i += 1
+            a += args[i]
+        if re.fullmatch(r'-O(?:[0-9]+|g|s|z|fast)?', a): add('O', a)
+        elif a.startswith(('-march=', '-mtune=')): add(a.split('=')[0], a)
+        elif a == '-fno-lto' or a == '-flto' or a.startswith('-flto='): add('lto', a)
+        elif a in ('-fprofile-generate', '-fno-profile-generate', '-fprofile-use', '-fno-profile-use', '-fprofile-arcs', '-fno-profile-arcs') or a.startswith(('-fprofile-generate=', '-fprofile-use=')): add('pgo', a)
+        elif a.startswith(('-fprofile-dir=', '-fprofile-update=')): add(a.split('=')[0], a)
+        elif a in ('-fstack-protector', '-fstack-protector-all', '-fstack-protector-strong', '-fstack-protector-explicit', '-fno-stack-protector'): add('ssp', a)
+        elif a in ('-fstack-clash-protection', '-fno-stack-clash-protection'): add('clash', a)
+        elif a.startswith('-fcf-protection') or a == '-fno-cf-protection': add('cf', a)
+        elif a.startswith('-ftrivial-auto-var-init='): add('init', a)
+        elif re.fullmatch(r'-[DU]_FORTIFY_SOURCE(?:=.*)?', a): add('fortify', a)
+        elif a in ('-rdynamic', '-Wl,--export-dynamic', '-Wl,-E', '-Wl,--no-export-dynamic'): add('export', a)
+        i += 1
+    return groups
+
+def normalized(k, a):
+    if k == 'lto': return 'off' if a == '-fno-lto' else 'on'
+    if k == 'pgo': return a.split('=')[0]
+    return a
+
+rows, issues, commands, summaries = [], [], [], []
+for comp in components:
+    db = audit / f'{comp}-compile-commands.json'
+    entries = []
+    logfile = root / ('tor-pgo-build.log' if comp == 'tor' else f'{comp}-build.log')
+    if db.is_file():
+        for n, item in enumerate(json.loads(db.read_text()), 1):
+            args = item.get('arguments') or tokenize(item.get('command', ''))
+            entries.append((f'{db.name}:{n}', args, item.get('file', ''), 'compile-db'))
+    rejected = 0
+    candidates = 0
+    other_commands = 0
+    if logfile.is_file():
+        for n, line in command_lines(logfile.read_text(errors='replace')):
+            candidates += 1
+            loc = f'{logfile.name}:{n}'
+            args = tokenize(line)
+            if not args or not compiler.fullmatch(args[0]):
+                rejected += 1
+                issues.append((comp, loc, 'UNPARSED_COMMAND', 'parser', line))
+                continue
+            # End at shell control operators; never interpret subsequent commands
+            # (dependency-file moves, pipelines, etc.) as compiler arguments.
+            args = args[:next((i for i, v in enumerate(args) if v in ('&&', '||', ';', '|')), len(args))]
+            src = next((a for a in reversed(args[1:]) if source.search(a) and not a.startswith('-')), '')
+            entries.append((loc, args, src, 'verbose-log'))
+    if comp == 'tor' and not entries:
+        issues.append((comp, '', 'NO_COMMANDS', '', 'No compiler commands captured'))
+    seen, counts = set(), Counter()
+    observed_objects = set()
+    for loc, args, src, origin in entries:
+        if not args:
+            rejected += 1
+            issues.append((comp, loc, 'UNPARSED_COMMAND', 'parser', 'Empty or invalid command'))
+            continue
+        # CMake may add launchers; command database is authoritative for planned commands.
+        idx = next((i for i, a in enumerate(args) if compiler.fullmatch(a)), None)
+        if idx is None:
+            rejected += 1
+            issues.append((comp, loc, 'UNPARSED_COMMAND', 'parser', 'Compiler executable not recognized'))
+            continue
+        args = args[idx:]
+        raw_args = args[:]
+        args = expand_response(args, comp, loc, issues)
+        out = next((args[i+1] for i,a in enumerate(args[:-1]) if a == '-o'), '')
+        # Preprocessing and assembly-only commands do not produce compiled objects.
+        if '-E' in args or '-S' in args:
+            other_commands += int(origin == 'verbose-log')
+            continue
+        # glibc creates an intentionally empty CRT object using -x c /dev/null.
+        if not src and '-c' in args and '-x' in args and '/dev/null' in args:
+            src = '/dev/null'
+        kind = 'compile' if '-c' in args and src else 'link' if '-c' not in args and out else 'other'
+        if kind == 'other':
+            other_commands += int(origin == 'verbose-log')
+            if '-c' in args:
+                rejected += 1
+                issues.append((comp, loc, 'UNPARSED_COMPILE', 'parser', shlex.join(raw_args)))
+            continue
+        # Keep test/auxiliary commands identifiable, without guessing their expected flags.
+        scope = 'probe/test' if re.search(r'(^|[/_.-])(conftest|tests?|regress|fuzz|benchmark|bench)([/_.-]|$)', src+' '+out, re.I) else 'build'
+        if kind == 'link' and comp == 'tor' and re.search(r'(?:^|/)src/app/(?:\.libs/)?tor$', out): scope = 'final-tor'
+        identity = (origin, *args)
+        if identity in seen: continue
+        seen.add(identity)
+        groups = flag_groups(args)
+        last = {k: v[-1] for k,v in groups.items()}
+        counts[kind] += 1
+        counts[origin] += 1
+        counts[(origin, kind)] += 1
+        if origin == 'verbose-log' and kind == 'compile' and out:
+            observed_objects.add(posixpath.normpath(out.removeprefix('/build-tor/') if comp == 'tor' else out))
+        # Keep the actual logged command; flags below include resolved responses.
+        commands.append((comp, origin, loc, kind, scope, src, out, shlex.join(raw_args)))
+        rows.append((comp, origin, loc, kind, scope, src, out, *[last.get(k, '') for k in ('O','-march','-mtune','lto','pgo','-fprofile-dir','-fprofile-update','ssp','clash','cf','init','fortify','export')]))
+        for k, values in groups.items():
+            if len(set(normalized(k,a) for a in values)) > 1:
+                finding = 'ORDERED_FLAGS'
+                # Explicit, narrow exceptions: report the override, not a defect.
+                if k == 'ssp' and comp == 'tor' and kind == 'compile' and values[0] == '-fstack-protector-strong' and values[-1] == '-fstack-protector-all' and set(values) <= {'-fstack-protector-strong', '-fstack-protector-all'}:
+                    finding = 'EXPECTED_OVERRIDE'
+                elif k == 'O' and comp == 'openssl' and values[-1] == '-O2' and set(values) <= {'-O2', '-O3'}:
+                    finding = 'EXPECTED_OVERRIDE'
+                elif k == 'fortify' and comp == 'glibc' and values[-1] == '-D_FORTIFY_SOURCE=3' and set(values) <= {'-U_FORTIFY_SOURCE', '-D_FORTIFY_SOURCE=3'}:
+                    finding = 'EXPECTED_OVERRIDE'
+                elif comp == 'glibc' and ((k == 'ssp' and values[-1] == '-fno-stack-protector') or (k == 'fortify' and values[-1] == '-U_FORTIFY_SOURCE')):
+                    finding = 'GLIBC_REVIEW_EXCEPTION'
+                elif k == 'O' and src.endswith(('.s', '.S')):
+                    finding = 'ASSEMBLY_OVERRIDE'
+                issues.append((comp, loc, finding, k, ' -> '.join(values)))
+        if kind == 'compile' and scope == 'build' and src.endswith(('.c','.cc','.cpp','.cxx','.C')):
+            # Advisory project baseline; per-source exceptions are not failures.
+            expected = {'O':'-O2','-march':'-march=silvermont','-mtune':'-mtune=silvermont','clash':'-fstack-clash-protection','init':'-ftrivial-auto-var-init=zero'}
+            if comp != 'glibc':
+                expected.update({'ssp':'-fstack-protector-all' if comp == 'tor' else '-fstack-protector-strong','fortify':'-D_FORTIFY_SOURCE=3'})
+                if normalized('lto',last.get('lto','-fno-lto')) != 'on': issues.append((comp,loc,'REVIEW_BASELINE','lto',last.get('lto','not recorded')))
+                want = '-fprofile-generate' if phase == 'GEN' else '-fprofile-use'
+                # Generate/use are not a single last-wins switch; preserve explicit evidence.
+                modes = [normalized('pgo', a) for a in groups.get('pgo', [])]
+                if want not in modes or '-fno-' + want[2:] in modes[modes.index(want)+1:] or ('-fprofile-use' if phase == 'GEN' else '-fprofile-generate') in modes:
+                    issues.append((comp,loc,'REVIEW_BASELINE','pgo',str(groups.get('pgo',[]))))
+            if comp in ('openssl', 'tor'): expected['cf'] = '-fcf-protection=full'
+            for k, want in expected.items():
+                if last.get(k) != want:
+                    issues.append((comp,loc,'REVIEW_BASELINE',k,f'expected {want}; observed {last.get(k,"not recorded")}'))
+        if scope == 'final-tor':
+            if os.environ.get('TOR_DEBUG_SYMBOLS') == '0' and last.get('export','') not in ('','-Wl,--no-export-dynamic'):
+                issues.append((comp,loc,'REVIEW_EXPORT','export',last['export']))
+    # For Tor, compare observed output paths with actual source-tree objects.
+    # Other build stages are not present here; candidate counts are not coverage.
+    inventory = set()
+    if comp == 'tor':
+        tree = Path('/build-tor')
+        if (tree / 'src').is_dir():
+            inventory = {p.relative_to(tree).as_posix() for p in (tree / 'src').rglob('*.o') if p.is_file() and '.ltrans' not in p.name}
+    missing = inventory - observed_objects
+    for path in sorted(missing):
+        issues.append((comp, path, 'OBJECT_WITHOUT_COMMAND', 'coverage', 'Object in Tor build tree not matched to observed command'))
+    evidence = (f'db={counts["compile-db"]}; log={counts["verbose-log"]}; '
+                f'planned_compile={counts[("compile-db", "compile")]}; observed_compile={counts[("verbose-log", "compile")]}; '
+                f'log_candidates={candidates}; rejected={rejected}; other={other_commands}; '
+                f'observed_outputs={len(observed_objects)}; '
+                f'object_inventory={len(inventory) if inventory else "unavailable"}; '
+                f'object_matched={len(inventory & observed_objects) if inventory else "unknown"}')
+    unresolved = sum(1 for c, _loc, finding, _group, _detail in issues if c == comp and finding == 'RESPONSE_UNRESOLVED')
+    evidence += f'; unresolved_responses={unresolved}'
+    status = ('PARTIAL' if rejected or missing or unresolved else 'OBJECTS_MATCHED' if inventory else
+              'OBSERVED_UNVERIFIED' if counts[('verbose-log', 'compile')] else
+              'PLANNED_ONLY' if counts[('compile-db', 'compile')] else 'NO_COMPILE_COMMANDS')
+    summaries.append((comp, counts['compile'], counts['link'], evidence, status))
+
+tsv('compiler-flags.tsv', ['Component','Evidence','Location','Kind','Scope','Source','Output','Optimization','March','Mtune','LTO','PGO_last_seen','ProfileDir','ProfileUpdate','StackProtector','StackClash','CFProtection','AutoVarInit','Fortify','Export'], rows)
+tsv('compiler-commands.tsv',['Component','Evidence','Location','Kind','Scope','Source','Output','Command'],commands)
+tsv('flag-conflicts.txt',['Component','Location','Finding','Group','Evidence'],issues)
+tsv('compiler-summary.tsv',['Component','CompileCommands','LinkCommands','Evidence','Status'],summaries)
+
+# Distinguish archive members actually selected from files merely opened by ld.
+mapfile = audit / 'tor-link.map'
+maptext = mapfile.read_text(errors='replace') if mapfile.is_file() else ''
+logtext = (root / 'tor-pgo-build.log').read_text(errors='replace')
+trace = []
+for line in logtext.splitlines():
+    s = line.strip()
+    if re.fullmatch(r'(?:\([^\s()]+\.a\)[^\s]+|[^\s()]+\.a(?:\([^\s()]+\))?|[^\s]+\.so(?:\.[\w.]+)*|[^\s]+\.(?:o|lo))', s): trace.append(s)
+(audit / 'tor-link-trace.log').write_text('\n'.join(trace)+'\n')
+loaded = {posixpath.normpath(p) for p in re.findall(r'^LOAD\s+(\S+)', maptext, re.M)}
+member_paths = set(re.findall(r'([^\s()]+\.a)\([^\s()]+\)', maptext))
+member_paths.update(re.findall(r'^\(([^\s()]+\.a)\)', '\n'.join(trace), re.M))
+member_paths = {posixpath.normpath(p) for p in member_paths}
+expected = {'libssl.a':'/opt/openssl/lib/libssl.a','libcrypto.a':'/opt/openssl/lib/libcrypto.a','libevent.a':'/opt/libevent/lib/libevent.a','libz.a':'/opt/zlib/lib/libz.a','liblzma.a':'/opt/xz/lib/liblzma.a','libzstd.a':'/opt/zstd/lib/libzstd.a','libtcmalloc_minimal.a':'/opt/tcmalloc/lib/libtcmalloc_minimal.a'}
+linkrows = []
+for name, path in expected.items():
+    family = name[:-2]
+    observed = sorted(p for p in loaded | member_paths if Path(p).name == name or re.fullmatch(re.escape(family) + r'\.so(?:\..+)?', Path(p).name))
+    status = 'MEMBER_REFERENCED' if path in member_paths else 'LOADED_ONLY' if path in loaded else 'NOT_OBSERVED'
+    if any(p != path for p in observed): status += '+REVIEW_OTHER_PATH'
+    linkrows.append((name,path,status,','.join(observed)))
+# Record link-time libc, libm, loader and nonshared/CRT provenance separately.
+for name in ('libc.so', 'libc.so.6', 'libm.so', 'libm.so.6', 'libc_nonshared.a', 'ld-linux-x86-64.so.2', 'Scrt1.o', 'crt1.o', 'crti.o', 'crtn.o'):
+    observed = sorted(p for p in loaded | member_paths if Path(p).name == name)
+    custom = f'/opt/glibc/lib/{name}'
+    if not observed:
+        status = 'NOT_OBSERVED'
+    elif all(p == custom for p in observed):
+        status = 'CUSTOM_LINK_INPUT'
+    elif any(p == custom for p in observed):
+        status = 'MIXED_LINK_INPUT_REVIEW'
+    else:
+        status = 'OTHER_LINK_INPUT_REVIEW'
+    if any(p in member_paths for p in observed):
+        status += '+MEMBER_REFERENCED'
+    linkrows.append((f'glibc-link:{name}', custom, status, ','.join(observed)))
+tsv('linked-libraries.tsv',['Library','ExpectedPath','Status','ObservedPaths'],linkrows)
+tsv('linker-inputs.tsv',['Path','MapLoad','MemberReference'],[(p,int(p in loaded),int(p in member_paths)) for p in sorted(loaded | member_paths)])
+with (audit / 'audit-summary.txt').open('w') as f:
+    f.write(f'Phase: {phase}\nReport-only; no policy failures.\n')
+    f.write('Verbose logs are observed command lines; CMake databases describe planned commands. Counts include both evidence sources, not unique translation units.\n')
+    f.write('Baseline deviations and ordered flags are review items, not proven defects. EXPECTED_OVERRIDE is a known project override; GLIBC_REVIEW_EXCEPTION and ASSEMBLY_OVERRIDE require context.\n')
+    f.write('Object coverage: actual Tor src/*.o inventory where available; other components have observed commands only, not verified coverage. Unparsed commands and unmatched objects are reported.\n')
+    f.write('Tor response files are resolved from the build tree where available; unresolved references are reported. Runtime glibc evidence is appended by the log packager.\n')
+    f.write('Archive member references include discarded sections; LTO can inline or eliminate all associated code.\n')
+    f.write('Link trace is filtered from the complete tor-pgo-build.log; map LOAD is linker input, not proof of retained code.\n')
+    f.write(f'Link map: {"present" if maptext else "MISSING"}; trace lines: {len(trace)}; findings: {len(issues)}\n')
+    for comp, nc, nl, origin, status in summaries: f.write(f'{comp}: compile={nc}, link={nl}, {origin}, {status}\n')
+    for name,path,status,observed in linkrows: f.write(f'{name}: {status}; {observed or "none"}\n')
+PY_AUDIT
+then
+    printf '%s\n' 'WARNING: audit parser failed; inspect raw build logs and linker map.' >> /build-logs/audit/audit-summary.txt
+fi
+TOR_BUILD_AUDIT
+
 # ==========================================
 # COLLECTION RUNTIME BASE
 # ==========================================
@@ -2806,6 +3166,27 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zip && \
     rm -rf /var/lib/apt/lists/*
 
+# Append actual runtime glibc resolution to the existing audit tables.
+# Runtime validation itself remains unchanged.
+RUN if [ -f /build-logs/audit/linked-libraries.tsv ]; then \
+        awk ' \
+            /^Tor runtime linkage:/ { active=1; next } \
+            /^Direct Tor DT_NEEDED/ { active=0 } \
+            active && ($1=="libc.so.6" || $1=="libm.so.6") && $2=="=>" { paths[$1]=$3 } \
+            END { \
+                split("libc.so.6 libm.so.6", names, " "); \
+                for (i=1; i<=2; i++) { \
+                    n=names[i]; expected="/opt/glibc/lib/" n; \
+                    status=paths[n]==expected ? "CUSTOM_RUNTIME" : (paths[n]=="" ? "NOT_OBSERVED" : "OTHER_RUNTIME_REVIEW"); \
+                    printf "glibc-runtime:%s\t%s\t%s\t%s\n", n, expected, status, paths[n]; \
+                } \
+            }' /build-logs/runtime-validation.log >> /build-logs/audit/linked-libraries.tsv; \
+        { printf '\nRuntime glibc evidence (separate from link-time inputs):\n'; \
+          grep '^glibc-runtime:' /build-logs/audit/linked-libraries.tsv || true; \
+          printf 'Loader resolution and full validation: runtime-validation.log\n'; \
+        } >> /build-logs/audit/audit-summary.txt; \
+    fi
+
 RUN cd /build-logs && \
     zip -9 -q -r /pgo-build-logs.zip . && \
     test -s /pgo-build-logs.zip
@@ -2841,6 +3222,14 @@ ARG BUILD_CREATED=
 ARG BUILD_LICENSES="See /usr/share/licenses/tor-webtunnel/README.txt"
 ARG BUILD_OPENSSL_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
 ARG BUILD_GCC_VERSION="See /build-logs/pgo-build-logs.zip: tor-tests.log"
+ARG BUILD_LIBEVENT_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
+ARG BUILD_GLIBC_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
+ARG BUILD_ZLIB_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
+ARG BUILD_XZ_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
+ARG BUILD_ZSTD_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
+ARG BUILD_GPERFTOOLS_VERSION="See /build-logs/pgo-build-logs.zip: tcmalloc-build.log"
+ARG BUILD_WEBTUNNEL_VERSION="See /build-logs/pgo-build-logs.zip: webtunnel-pgo-build.log"
+ARG BUILD_GO_VERSION="See /build-logs/pgo-build-logs.zip: webtunnel-source.log"
 
 LABEL org.opencontainers.image.title="WebTunnel Silvermont alpha.gen" \
       org.opencontainers.image.description="Optimized Tor WebTunnel bridge for Intel Silvermont (alpha.gen)" \
@@ -2856,6 +3245,14 @@ LABEL org.opencontainers.image.title="WebTunnel Silvermont alpha.gen" \
       io.github.mittar.tor.version="${BUILD_VERSION}" \
       io.github.mittar.openssl.version="${BUILD_OPENSSL_VERSION}" \
       io.github.mittar.gcc.version="${BUILD_GCC_VERSION}" \
+      io.github.mittar.libevent.version="${BUILD_LIBEVENT_VERSION}" \
+      io.github.mittar.glibc.version="${BUILD_GLIBC_VERSION}" \
+      io.github.mittar.zlib.version="${BUILD_ZLIB_VERSION}" \
+      io.github.mittar.xz.version="${BUILD_XZ_VERSION}" \
+      io.github.mittar.zstd.version="${BUILD_ZSTD_VERSION}" \
+      io.github.mittar.gperftools.version="${BUILD_GPERFTOOLS_VERSION}" \
+      io.github.mittar.webtunnel.version="${BUILD_WEBTUNNEL_VERSION}" \
+      io.github.mittar.go.version="${BUILD_GO_VERSION}" \
       io.github.mittar.gcc.series="16" \
       io.github.mittar.cpu.target="silvermont" \
       io.github.mittar.pgo.enabled="true" \

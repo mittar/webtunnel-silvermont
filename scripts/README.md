@@ -38,14 +38,17 @@ With `--targetdir`, the current directory need not be named `alpha` or `beta`. B
 
 ## stats.py
 
-Requires Python 3.10+; `orjson` is optional. Run from the Alpha or Beta workspace containing the TEST build-log ZIP, GEN build-log ZIP (or GEN image TAR), and exact PGO input used for TEST.
+Requires Python 3.10+; `orjson` is optional. Run from the Alpha or Beta workspace containing the profile-use build-log ZIP, matching GEN build-log ZIP (or GEN image TAR), and exact PGO input used for the profile-use build. The default input is `alpha-test-build-logs.zip` for Alpha and `beta-export-build-logs.zip` for Beta.
 
 ```powershell
 py -3 stats.py --require-lto
 py -3 stats.py --root 'C:\Work\Alpha' --require-lto
+py -3 stats.py --root 'C:\Work\Beta' --input beta-analysis-build-logs.zip --require-lto
 ```
 
-Use `--gen` and `--pgo` to specify alternative input paths. The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics, GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. Some report labels are in Czech. Use `--help` for all options.
+Use `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against `--root`. The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics, GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
+
+The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. `stats.py` requires nonempty optimizer-record archives for all seven GCC-PGO components and is intended for Alpha/Beta full-PGO analysis, not Stable's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip optimizer-record analysis. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
 
 ## sanitizepgo.py
 

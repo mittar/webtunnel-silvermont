@@ -43,7 +43,7 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - GCC profile-guided optimization (PGO) and link-time optimization (LTO).
 - Custom builds of OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd, gperftools/TCMalloc and glibc.
 - Separate instrumented Alpha and Beta builds for generating profiles.
-- Build diagnostics, validation and optional optimization records.
+- Build diagnostics, validation, optional compiler/linker audits and optimization records.
 
 See [PGO.md](PGO.md) for profile generation, collection, merging and analytical builds, [BUILD.md](BUILD.md) for the release build, validation and export workflow, and [CHANGELOG.md](CHANGELOG.md) for the technical development history.
 
@@ -78,7 +78,7 @@ See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and 
 | [merge.ps1](scripts/merge.ps1) | Weighted library profile averaging and independent Tor normalization; optional `-WorkDir` (default `C:\Work`) |
 | [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization, with Synology defaults and optional `--targetdir` |
 | [sanitizepgo.py](scripts/sanitizepgo.py) | GCC 16.2 GCDA archive sanitization for Tor and supported libraries |
-| [stats.py](scripts/stats.py) | PGO, GCNO/GCDA and LTO/IPA analysis |
+| [stats.py](scripts/stats.py) | PGO, GCNO/GCDA, LTO/IPA analysis and GEN/TEST compiler/linker audit |
 | [setlabels.ps1](scripts/setlabels.ps1) | Verified post-build image metadata updates without changing RootFS layers |
 
 See [script documentation](scripts/README.md) for requirements, examples and safety precautions.

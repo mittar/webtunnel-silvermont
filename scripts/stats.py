@@ -2,15 +2,16 @@
 r"""Create PGO statistics for one test build (ALPHA or BETA), no nopgo comparison.
 
 Run from C:\Work\Alpha or C:\Work\Beta:
-    py -3 stats.py --require-lto
+    py .\stats.py
+    # Optional: py .\stats.py --require-lto
 
 Default input:
     alpha-test-build-logs.zip
 or:
-    beta-test-build-logs.zip
+    beta-export-build-logs.zip
 
 Output:
-    statistics.zip
+    alpha_pgo_statistics.zip or beta_pgo_statistics.zip
 
 The script analyzes every GCC/GCOV-PGO component in the test stack:
 Tor, OpenSSL, libevent, tcmalloc, zlib-ng, XZ and zstd.
@@ -27,6 +28,12 @@ libraries' final LTO. The final whole-program Tor link is analyzed separately,
 with LTRANS remarks attributed to Tor/OpenSSL/libevent/tcmalloc/zlib/XZ/zstd
 source paths. Raw WPA/LTRANS IPA dumps are preserved. No nopgo build is read. GCOV analysis reads GEN notes and the supplied GCDA input.
 
+Optional GEN/TEST build audit evidence is preserved and compared separately.
+Older build logs without audit remain supported. Generated labels, CSV headers,
+summaries and diagnostics are in English. Original compiler and audit evidence
+is preserved without translation. CSV header and category names have changed
+from the older Czech schema.
+
 CPython 3.10+ is enough. orjson is used automatically when installed.
 """
 
@@ -37,6 +44,7 @@ import struct
 import hashlib
 import io
 from collections import Counter
+from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import csv
 import gzip
@@ -49,7 +57,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 try:
     import orjson  # type: ignore
@@ -78,12 +86,12 @@ BUILD_LOGS = {
 }
 
 OPT_HEADER = (
-    "Modul", "Faze", "Vysledek", "Soubor", "Radek", "Funkce",
-    "Oblast", "Kvalita", "Zprava",
+    "Module", "Phase", "Outcome", "File", "Line", "Function",
+    "Category", "Quality", "Message",
 )
 FINAL_OPT_HEADER = (
-    "Modul", "ModulPodleLokace", "Faze", "Vysledek", "Soubor", "Radek",
-    "Funkce", "Oblast", "Kvalita", "Zprava",
+    "Module", "ModuleByLocation", "Phase", "Outcome", "File", "Line",
+    "Function", "Category", "Quality", "Message",
 )
 
 SPACE = re.compile(r"\s+")
@@ -93,7 +101,7 @@ BUILD_PREFIX = re.compile(r"^/build-[^/]+/")
 # Per-component archives are produced while building static libraries. Any
 # .ltrans records inside them belong to helper executables or build probes
 # (for example minigzip/xz or CMake/Autoconf checks), not to the final Tor link.
-COMPONENT_PHASES = ("kompilace", "build-probe", "probe-LTO", "pomocne-LTO")
+COMPONENT_PHASES = ("compilation", "build-probe", "probe-LTO", "helper-LTO")
 FINAL_LOCATION_MODULES = (
     "tor", "openssl", "libevent", "tcmalloc", "zlib", "xz", "zstd",
     "system/toolchain", "other/unknown",
@@ -103,11 +111,11 @@ FINAL_LOCATION_MODULES = (
 # descriptive statistics of one test build rather than PGO-vs-nopgo deltas.
 CATEGORY = (
     (re.compile(r"indirect call|devirtual|ipa\.profile|profile count|hot call|cold call", re.I),
-     "profil / neprime volani"),
-    (re.compile(r"vectoriz", re.I), "vektorizace"),
-    (re.compile(r"unroll", re.I), "rozbaleni smycky"),
-    (re.compile(r"inlin", re.I), "vlozeni funkce"),
-    (re.compile(r"clon|constant propagat|specializ|ipa[-_. ]?cp", re.I), "specializace"),
+     "profile / indirect calls"),
+    (re.compile(r"vectoriz", re.I), "vectorization"),
+    (re.compile(r"unroll", re.I), "loop unrolling"),
+    (re.compile(r"inlin", re.I), "inlining"),
+    (re.compile(r"clon|constant propagat|specializ|ipa[-_. ]?cp", re.I), "specialization"),
 )
 
 PGO_DIAGNOSTIC_LINE = re.compile(
@@ -168,7 +176,7 @@ def optimizer_summary_count(archive: ZipFile, module: str) -> int:
     text = read_zip_text(archive, name)
     hit = re.search(r"optimizer records:\s*(\d+)", text, re.I)
     if not hit:
-        raise ValueError(f"V test ZIPu chybi platny {name}.")
+        raise ValueError(f"Missing valid {name}.")
     return int(hit.group(1))
 
 
@@ -216,10 +224,10 @@ def classify_component_record_phase(member_name: str) -> str:
         # Generic a.ltrans files and CMake CompilerId targets are build probes.
         if "compilerid" in lower or re.search(r"(?:^|/)a\.ltrans", base, re.I):
             return "probe-LTO"
-        return "pomocne-LTO"
+        return "helper-LTO"
     if "compilerid" in lower or re.search(r"(?:^|/)(?:a-)?conftest\.c(?:\.|$)", name, re.I):
         return "build-probe"
-    return "kompilace"
+    return "compilation"
 
 
 def component_lto_target(member_name: str) -> str:
@@ -227,7 +235,7 @@ def component_lto_target(member_name: str) -> str:
     base = Path(member_name.replace("\\", "/")).name
     hit = re.match(r"(.+?)\.ltrans[0-9]*\.ltrans(?:\.opt-record\.json\.gz)?$", base, re.I)
     if not hit:
-        return "(nezjisteno)"
+        return "(unknown)"
     target = hit.group(1)
     return "(build probe a)" if target == "a" else target
 
@@ -281,10 +289,10 @@ def process_optimizer_records(
 
     with ZipFile(archive_path) as outer:
         if entry_name not in outer.namelist():
-            raise ValueError(f"V test ZIPu chybi {entry_name}.")
+            raise ValueError(f"Missing from TEST ZIP: {entry_name}.")
         declared_files = optimizer_summary_count(outer, module)
         if declared_files < 1:
-            raise ValueError(f"{module}: optimizer summary hlasi 0 souboru.")
+            raise ValueError(f"{module}: optimizer summary reports zero files.")
 
         with detail_path.open("w", newline="", encoding="utf-8-sig") as out:
             writer = csv.writer(out, quoting=csv.QUOTE_ALL)
@@ -303,7 +311,7 @@ def process_optimizer_records(
 
                         files += 1
                         phase = classify_component_record_phase(member.name)
-                        target = component_lto_target(member.name) if phase in ("probe-LTO", "pomocne-LTO") else ""
+                        target = component_lto_target(member.name) if phase in ("probe-LTO", "helper-LTO") else ""
                         if target:
                             phase_target_files[(phase, target)] += 1
 
@@ -312,7 +320,7 @@ def process_optimizer_records(
                                 if not isinstance(remark, dict):
                                     continue
                                 remarks += 1
-                                kind = clean_text(remark.get("kind")) or "(bez kind)"
+                                kind = clean_text(remark.get("kind")) or "(no kind)"
                                 phase_kind[(phase, kind)] += 1
                                 if target:
                                     phase_target_kind[(phase, target, kind)] += 1
@@ -355,8 +363,8 @@ def process_optimizer_records(
     progress_path(scratch, module).write_text(str(files), encoding="ascii")
     if files != declared_files:
         raise ValueError(
-            f"{module}: summary hlasi {declared_files} opt-record souboru, "
-            f"ale archiv obsahuje {files}."
+            f"{module}: summary reports {declared_files} opt-record files, "
+            f"but archive contains {files}."
         )
     return {
         "module": module,
@@ -397,7 +405,7 @@ def process_final_lto_optimizer_records(archive_path: Path, result: Path) -> dic
     with ZipFile(archive_path) as outer:
         names = set(outer.namelist())
         if entry_name not in names:
-            raise ValueError(f"V test ZIPu chybi {entry_name}.")
+            raise ValueError(f"Missing from TEST ZIP: {entry_name}.")
         with outer.open(entry_name) as src, (lto_dir / entry_name).open("wb") as dst:
             shutil.copyfileobj(src, dst, length=1024 * 1024)
         (lto_dir / FINAL_LTO_OPT_SUMMARY).write_text(
@@ -408,10 +416,10 @@ def process_final_lto_optimizer_records(archive_path: Path, result: Path) -> dic
             r"Tor LTO optimizer records \(LTRANS JSON\):\s*(\d+)", summary, re.I
         )
         if not declared_hit:
-            raise ValueError(f"V test ZIPu chybi platny pocet LTRANS JSON v {FINAL_LTO_OPT_SUMMARY}.")
+            raise ValueError(f"Missing valid LTRANS JSON count in {FINAL_LTO_OPT_SUMMARY}.")
         declared_files = int(declared_hit.group(1))
         if declared_files < 1:
-            raise ValueError("Final Tor LTO summary hlasi 0 LTRANS JSON zaznamu.")
+            raise ValueError("Final Tor LTO summary reports zero LTRANS JSON records.")
 
         with detail_path.open("w", newline="", encoding="utf-8-sig") as out:
             writer = csv.writer(out, quoting=csv.QUOTE_ALL)
@@ -436,7 +444,7 @@ def process_final_lto_optimizer_records(archive_path: Path, result: Path) -> dic
                             if not isinstance(remark, dict):
                                 continue
                             remarks += 1
-                            kind = clean_text(remark.get("kind")) or "(bez kind)"
+                            kind = clean_text(remark.get("kind")) or "(no kind)"
                             phase_kind[(phase, kind)] += 1
 
                             count = remark.get("count")
@@ -456,7 +464,7 @@ def process_final_lto_optimizer_records(archive_path: Path, result: Path) -> dic
                             message = remark_message(remark)
                             if not message:
                                 continue
-                            category = classify(message) or "ostatni"
+                            category = classify(message) or "other"
                             line = clean_text(location.get("line"))
                             function = clean_text(remark.get("function"))
                             message = message[:500]
@@ -475,8 +483,8 @@ def process_final_lto_optimizer_records(archive_path: Path, result: Path) -> dic
 
     if files != declared_files:
         raise ValueError(
-            f"Final Tor LTO: summary hlasi {declared_files} LTRANS JSON souboru, "
-            f"ale archiv obsahuje {files}."
+            f"Final Tor LTO: summary reports {declared_files} LTRANS JSON files, "
+            f"but archive contains {files}."
         )
 
     data = {
@@ -504,8 +512,8 @@ def process_final_lto_optimizer_records(archive_path: Path, result: Path) -> dic
     with location_module_path.open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
         writer.writerow((
-            "ModulPodleLokace", "ZdrojoveSoubory", "RawRemarks", "RawSuccess",
-            "RawFailure", "RawNote", "UnikatniRozhodnuti", "UnikatniSuccess", "UnikatniFailure",
+            "ModuleByLocation", "SourceFiles", "RawRemarks", "RawSuccess",
+            "RawFailure", "RawNote", "UniqueDecisions", "UniqueSuccess", "UniqueFailure",
         ))
         for module in FINAL_LOCATION_MODULES:
             raw = {kind: count for (mod, kind), count in raw_location_kind.items() if mod == module}
@@ -521,21 +529,21 @@ def process_final_lto_optimizer_records(archive_path: Path, result: Path) -> dic
     source_decision_path = result / "final-lto-location-decisions.csv"
     with source_decision_path.open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("ModulPodleLokace", "Oblast", "Vysledek", "UnikatniRozhodnuti"))
+        writer.writerow(("ModuleByLocation", "Category", "Outcome", "UniqueDecisions"))
         for (module, category, kind), count in sorted(unique_location_category_kind.items()):
             writer.writerow((module, category, kind, count))
 
     source_file_path = result / "final-lto-location-files.csv"
     with source_file_path.open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("ModulPodleLokace", "Soubor", "Oblast", "Vysledek", "UnikatniRozhodnuti"))
+        writer.writerow(("ModuleByLocation", "File", "Category", "Outcome", "UniqueDecisions"))
         for (module, source, category, kind), count in sorted(unique_location_file_category_kind.items()):
             writer.writerow((module, source, category, kind, count))
 
     summary_path = result / "lto-final-summary.csv"
     with summary_path.open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("Faze", "JSONsoubory", "PoznamkyCelkem", "UnikatniRozhodnuti", "RawSuccess", "RawFailure", "RawNote"))
+        writer.writerow(("Phase", "JSONFiles", "TotalRemarks", "UniqueDecisions", "RawSuccess", "RawFailure", "RawNote"))
         pk = {tuple(k.split("\t", 1)): v for k, v in data["phase_kind"].items()}
         writer.writerow((
             phase, files, remarks, detailed,
@@ -561,9 +569,9 @@ def process_final_lto_ipa_dumps(archive_path: Path, result: Path) -> dict:
     with ZipFile(archive_path) as outer:
         names = set(outer.namelist())
         if FINAL_LTO_IPA_ARCHIVE not in names:
-            raise ValueError(f"V test ZIPu chybi {FINAL_LTO_IPA_ARCHIVE}.")
+            raise ValueError(f"Missing from TEST ZIP: {FINAL_LTO_IPA_ARCHIVE}.")
         if FINAL_LTO_IPA_SUMMARY not in names:
-            raise ValueError(f"V test ZIPu chybi {FINAL_LTO_IPA_SUMMARY}.")
+            raise ValueError(f"Missing from TEST ZIP: {FINAL_LTO_IPA_SUMMARY}.")
         summary_text = read_zip_text(outer, FINAL_LTO_IPA_SUMMARY)
         with outer.open(FINAL_LTO_IPA_ARCHIVE) as src, target_archive.open("wb") as dst:
             shutil.copyfileobj(src, dst, length=1024 * 1024)
@@ -571,7 +579,7 @@ def process_final_lto_ipa_dumps(archive_path: Path, result: Path) -> dict:
 
         with inventory_path.open("w", newline="", encoding="utf-8-sig") as out:
             writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-            writer.writerow(("Faze", "Pruchod", "Soubor", "Bytu", "InlineDump"))
+            writer.writerow(("Phase", "Pass", "File", "Bytes", "InlineDump"))
             with outer.open(FINAL_LTO_IPA_ARCHIVE) as tar_bytes:
                 with tarfile.open(fileobj=tar_bytes, mode="r|gz") as archive:
                     for member in archive:
@@ -584,33 +592,33 @@ def process_final_lto_ipa_dumps(archive_path: Path, result: Path) -> dict:
                         elif ".ltrans" in base or "ltrans" in base:
                             stage = "LTRANS"
                         else:
-                            stage = "ostatni"
+                            stage = "other"
                         pass_match = re.search(r"\.\d+[a-z]\.([^/]+)$", base)
-                        pass_name = pass_match.group(1) if pass_match else "(neidentifikovano)"
+                        pass_name = pass_match.group(1) if pass_match else "(unidentified)"
                         is_inline = "inline" in base.casefold()
                         files += 1
                         total_bytes += member.size
                         inline_files += int(is_inline)
                         stage_counts[stage] += 1
                         pass_counts[(stage, pass_name)] += 1
-                        writer.writerow((stage, pass_name, name, member.size, "ano" if is_inline else "ne"))
+                        writer.writerow((stage, pass_name, name, member.size, "yes" if is_inline else "no"))
 
     declared_wpa = first_int(summary_text, r"WPA IPA dump files")
     declared_ltrans = first_int(summary_text, r"LTRANS IPA dump files")
     declared_total = first_int(summary_text, r"Total IPA dump files")
     if declared_wpa is not None and declared_wpa != stage_counts.get("WPA", 0):
         raise ValueError(
-            f"Final Tor LTO IPA: summary hlasi {declared_wpa} WPA souboru, "
-            f"archiv obsahuje {stage_counts.get('WPA', 0)}."
+            f"Final Tor LTO IPA: summary reports {declared_wpa} WPA files, "
+            f"archive contains {stage_counts.get('WPA', 0)}."
         )
     if declared_ltrans is not None and declared_ltrans != stage_counts.get("LTRANS", 0):
         raise ValueError(
-            f"Final Tor LTO IPA: summary hlasi {declared_ltrans} LTRANS souboru, "
-            f"archiv obsahuje {stage_counts.get('LTRANS', 0)}."
+            f"Final Tor LTO IPA: summary reports {declared_ltrans} LTRANS files, "
+            f"archive contains {stage_counts.get('LTRANS', 0)}."
         )
     if declared_total is not None and declared_total != files:
         raise ValueError(
-            f"Final Tor LTO IPA: summary hlasi {declared_total} dumpu, archiv obsahuje {files}."
+            f"Final Tor LTO IPA: summary reports {declared_total} dumps, archive contains {files}."
         )
 
     result_data = {
@@ -624,12 +632,12 @@ def process_final_lto_ipa_dumps(archive_path: Path, result: Path) -> dict:
     }
     with (lto_dir / "ipa-dump-counts.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("Faze", "Soubory"))
+        writer.writerow(("Phase", "Files"))
         for stage, count in sorted(stage_counts.items()):
             writer.writerow((stage, count))
-        writer.writerow(("CELKEM", files))
-        writer.writerow(("Inline dumpy", inline_files))
-        writer.writerow(("Velikost rozbalenych dumpu (B)", total_bytes))
+        writer.writerow(("TOTAL", files))
+        writer.writerow(("Inline dumps", inline_files))
+        writer.writerow(("Uncompressed dump size (B)", total_bytes))
     return result_data
 
 def parse_profile_counts(profile_summary: str) -> dict[str, int]:
@@ -717,7 +725,7 @@ def write_profile_csv(result: Path, profile_summary: str) -> dict[str, int]:
     counts = parse_profile_counts(profile_summary)
     with (result / "profiles.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("Modul", "ProfilovyKoren", "GCDApriSestavenitest"))
+        writer.writerow(("Module", "ProfileRoot", "GCDADuringTestBuild"))
         for module in MODULES:
             root = PROFILE_ROOTS[module]
             writer.writerow((module, root, counts.get(root.lower(), "")))
@@ -730,16 +738,16 @@ def write_optimizer_summaries(
     final_lto_result: dict | None = None,
 ) -> None:
     phases = (
-        "kompilace", "build-probe", "probe-LTO", "pomocne-LTO", "LTO-final",
+        "compilation", "build-probe", "probe-LTO", "helper-LTO", "LTO-final",
     )
     kinds = ("success", "failure", "note")
-    fields = ["Modul", "ArchivZaznamu", "OptRecordSoubory", "PoznamkyCelkem", "UnikatniRozhodnuti"]
+    fields = ["Module", "RecordArchive", "OptRecordFiles", "TotalRemarks", "UniqueDecisions"]
     for phase in phases:
         prefix = {
-            "kompilace": "Kompilace",
+            "compilation": "Compilation",
             "build-probe": "BuildProbe",
             "probe-LTO": "ProbeLTO",
-            "pomocne-LTO": "PomocneLTO",
+            "helper-LTO": "HelperLTO",
             "LTO-final": "FinalLTO",
         }[phase]
         fields.extend(f"{prefix}Raw{kind.title()}" for kind in kinds)
@@ -769,7 +777,7 @@ def write_optimizer_summaries(
 
     with (result / "component-lto-inventory.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("Modul", "Faze", "CilLinku", "OptRecordSoubory", "RawSuccess", "RawFailure", "RawNote"))
+        writer.writerow(("Module", "Phase", "LinkTarget", "OptRecordFiles", "RawSuccess", "RawFailure", "RawNote"))
         for module in MODULES:
             data = optimizer_results[module]
             files = {tuple(k.split("\t", 1)): v for k, v in data["phase_target_files"].items()}
@@ -784,7 +792,7 @@ def write_optimizer_summaries(
 
     with (result / "optimizer-counts.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("Modul", "Faze", "Oblast", "Vysledek", "Pocet"))
+        writer.writerow(("Module", "Phase", "Category", "Outcome", "Count"))
         for module in MODULES:
             data = optimizer_results[module]
             decoded = []
@@ -803,7 +811,7 @@ def write_optimizer_summaries(
 
     with (result / "quality-counts.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
-        writer.writerow(("Modul", "Faze", "Kvalita", "Pocet"))
+        writer.writerow(("Module", "Phase", "Quality", "Count"))
         for module in MODULES:
             data = optimizer_results[module]
             decoded = []
@@ -830,10 +838,10 @@ def write_module_summary(
     """One row per GCC-PGO module; all optimizer archives are required."""
     path = result / "pgo-module-summary.csv"
     fields = (
-        "Modul", "ProfilovyKoren", "GCDApriSestavenitest",
-        "BuildLog", "BuildLogPritomen", "CoverageMismatch", "MissingProfile",
-        "ProfileNotFound", "FprofileUseZminky", "OptRecordArchiv",
-        "OptRecordSoubory", "OptimizerPoznamky", "VybranaRozhodnuti",
+        "Module", "ProfileRoot", "GCDADuringTestBuild",
+        "BuildLog", "BuildLogPresent", "CoverageMismatch", "MissingProfile",
+        "ProfileNotFound", "FprofileUseMentions", "OptRecordArchive",
+        "OptRecordFiles", "OptimizerRemarks", "SelectedDecisions",
     )
     with path.open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.DictWriter(out, fieldnames=fields, quoting=csv.QUOTE_ALL)
@@ -843,19 +851,19 @@ def write_module_summary(
             diag = build_diag[module]
             opt = optimizer_results[module]
             writer.writerow({
-                "Modul": module,
-                "ProfilovyKoren": root,
-                "GCDApriSestavenitest": profiles.get(root.lower(), ""),
+                "Module": module,
+                "ProfileRoot": root,
+                "GCDADuringTestBuild": profiles.get(root.lower(), ""),
                 "BuildLog": diag["log"],
-                "BuildLogPritomen": "ano" if diag["present"] else "ne",
+                "BuildLogPresent": "yes" if diag["present"] else "no",
                 "CoverageMismatch": diag["coverage_mismatch"],
                 "MissingProfile": diag["missing_profile"],
                 "ProfileNotFound": diag["profile_not_found"],
-                "FprofileUseZminky": diag["fprofile_use_mentions"],
-                "OptRecordArchiv": "ano",
-                "OptRecordSoubory": opt["files"],
-                "OptimizerPoznamky": opt["remarks"],
-                "VybranaRozhodnuti": opt["detailed"],
+                "FprofileUseMentions": diag["fprofile_use_mentions"],
+                "OptRecordArchive": "yes",
+                "OptRecordFiles": opt["files"],
+                "OptimizerRemarks": opt["remarks"],
+                "SelectedDecisions": opt["detailed"],
             })
 
 
@@ -890,85 +898,85 @@ def write_summary(
     )
 
     lines: list[str] = []
-    lines.append(f"{instance.upper()} test - PGO statistiky (bez porovnani s nopgo)")
+    lines.append(f"{instance.upper()} test - PGO statistics (no comparison with nopgo)")
     lines.append("")
-    lines.append(f"Vstup: {archive_path.name}")
-    lines.append("Optimalizace se analyzuji z tohoto TEST buildu; GCOV vstup je evidovan samostatne.")
-    lines.append("GCOV analyza (pokud zapnuta) cte samostatny GEN a GCDA vstup; jeho identitu s TEST je nutne zajistit.")
+    lines.append(f"Input: {archive_path.name}")
+    lines.append("Optimizations are analyzed from this TEST build; GCOV input is recorded separately.")
+    lines.append("GCOV analysis (when enabled) reads separate GEN and GCDA inputs; their identity with TEST must be ensured.")
     lines.append("")
-    lines.append("PGO profily pouzite pri sestaveni test:")
+    lines.append("PGO profiles used during the TEST build:")
     total_profiles = 0
     for module in MODULES:
         root = PROFILE_ROOTS[module]
         value = profiles.get(root.lower())
         if value is None:
-            lines.append(f"  {module:9} : nezjisteno")
+            lines.append(f"  {module:9} : unknown")
         else:
             total_profiles += value
             lines.append(f"  {module:9} : {value:5} .gcda")
     if total_profiles:
-        lines.append(f"  {'CELKEM':9} : {total_profiles:5} .gcda")
+        lines.append(f"  {'TOTAL':9} : {total_profiles:5} .gcda")
     lines.append("")
-    lines.append(f"Mapovani profilu: raw={raw_profiles if raw_profiles is not None else 'nezjisteno'}, mapped={mapped_profiles if mapped_profiles is not None else 'nezjisteno'}")
-    lines.append(f"test PGO input: GCDA={test_gcda if test_gcda is not None else 'nezjisteno'}")
-    lines.append(f"Tor coverage-mismatch: {coverage if coverage is not None else 'nezjisteno'}")
-    lines.append(f"Tor missing-profile: {missing if missing is not None else 'nezjisteno'}")
-    lines.append(f"Tor profile-not-found: {not_found if not_found is not None else 'nezjisteno'}")
-    lines.append(f"Runtime validace: {'OK' if runtime_ok else 'neovereno'}")
+    lines.append(f"Profile mapping: raw={raw_profiles if raw_profiles is not None else 'unknown'}, mapped={mapped_profiles if mapped_profiles is not None else 'unknown'}")
+    lines.append(f"test PGO input: GCDA={test_gcda if test_gcda is not None else 'unknown'}")
+    lines.append(f"Tor coverage-mismatch: {coverage if coverage is not None else 'unknown'}")
+    lines.append(f"Tor missing-profile: {missing if missing is not None else 'unknown'}")
+    lines.append(f"Tor profile-not-found: {not_found if not_found is not None else 'unknown'}")
+    lines.append(f"Runtime validation: {'OK' if runtime_ok else 'unverified'}")
     lines.append("")
-    lines.append("GCC optimizer records po jednotlivych komponentach:")
-    lines.append("  Kompilace = optimizer records bez LTRANS; zahrnuje jednotkove/IPA faze pri prekladu objektu.")
-    lines.append("  Build-probe = CMake CompilerId a Autoconf/konfiguracni testy.")
-    lines.append("  Probe-LTO = LTO linky testovacich programu (napr. genericke a.ltrans).")
-    lines.append("  Pomocne-LTO = LTO linky pomocnych nastroju (napr. minigzip, xz, xzdec).")
-    lines.append("  Tyto komponentni LTRANS zaznamy nejsou finalni LTO statickych knihoven v produkcnim Toru.")
+    lines.append("GCC optimizer records by component:")
+    lines.append("  Compilation = optimizer records without LTRANS; includes translation-unit and IPA phases during object compilation.")
+    lines.append("  Build-probe = CMake CompilerId and Autoconf/configure probes.")
+    lines.append("  Probe-LTO = LTO links of build probes (e.g. generic a.ltrans).")
+    lines.append("  Helper-LTO = LTO links of auxiliary programs (e.g. minigzip, xz, xzdec).")
+    lines.append("  These component LTRANS records are not the final LTO of static libraries in production Tor.")
     for module in MODULES:
         data = optimizer_results[module]
         pk = {tuple(k.split("\t", 1)): v for k, v in data["phase_kind"].items()}
         target_files = {tuple(k.split("\t", 1)): v for k, v in data["phase_target_files"].items()}
         probe_lto_files = sum(v for (phase, _target), v in target_files.items() if phase == "probe-LTO")
-        helper_lto_files = sum(v for (phase, _target), v in target_files.items() if phase == "pomocne-LTO")
+        helper_lto_files = sum(v for (phase, _target), v in target_files.items() if phase == "helper-LTO")
         lines.append(
-            f"  {module:9} : {data['files']:5} opt-record souboru, {data['remarks']:8} poznamek; "
-            f"kompilace raw success/failure={pk.get(('kompilace','success'),0)}/{pk.get(('kompilace','failure'),0)}, "
-            f"probe-LTO soubory={probe_lto_files}, pomocne-LTO soubory={helper_lto_files}"
+            f"  {module:9} : {data['files']:5} opt-record files, {data['remarks']:8} remarks; "
+            f"compilation raw success/failure={pk.get(('compilation','success'),0)}/{pk.get(('compilation','failure'),0)}, "
+            f"probe-LTO files={probe_lto_files}, helper-LTO files={helper_lto_files}"
         )
     lines.append("")
-    lines.append("Finalni whole-program LTO (zaverecny link Toru):")
+    lines.append("Final whole-program LTO (final Tor link):")
     if final_lto_result:
         pk = {tuple(k.split("\t", 1)): v for k, v in final_lto_result["phase_kind"].items()}
         lines.append(
-            f"  LTRANS JSON: {final_lto_result['files']} souboru, "
-            f"{final_lto_result['remarks']} poznamek, {final_lto_result['detailed']} vybranych rozhodnuti"
+            f"  LTRANS JSON: {final_lto_result['files']} files, "
+            f"{final_lto_result['remarks']} remarks, {final_lto_result['detailed']} selected decisions"
         )
         lines.append(
             f"  success={pk.get(('LTO-final', 'success'), 0)}, "
             f"failure={pk.get(('LTO-final', 'failure'), 0)}, note={pk.get(('LTO-final', 'note'), 0)}"
         )
     else:
-        lines.append("  Nezachyceno (starsi build ZIP bez samostatnych final-LTO archivu).")
+        lines.append("  Not captured (older build ZIP without separate final-LTO archives).")
     if ipa_result:
         stages = ", ".join(f"{key}={value}" for key, value in sorted(ipa_result["stage_counts"].items()))
         lines.append(
-            f"  IPA dumpy: {ipa_result['files']} souboru ({stages}), "
-            f"inline dumpy={ipa_result['inline_files']}, "
-            f"rozbalena velikost={ipa_result['bytes']} B"
+            f"  IPA dumps: {ipa_result['files']} files ({stages}), "
+            f"inline dumps={ipa_result['inline_files']}, "
+            f"uncompressed size={ipa_result['bytes']} B"
         )
     if ipa_result:
-        lines.append("  Raw WPA/LTRANS dumpy jsou zachovany v lto/tor-lto-ipa-dumps.tar.gz.")
+        lines.append("  Raw WPA/LTRANS dumps are preserved in lto/tor-lto-ipa-dumps.tar.gz.")
     else:
-        lines.append("  WPA/LTRANS dumpy nejsou v tomto vstupnim ZIPu k dispozici.")
+        lines.append("  WPA/LTRANS dumps are not available in this input ZIP.")
     if final_lto_result:
-        lines.append("  Final LTO skupina se urcuje podle location.file v LTRANS JSON; jde o lokaci remarku, ne vzdy o vlastnika optimalizovane funkce.")
-        lines.append("  Inline/fortify/system header remarks jsou vedeny jako system/toolchain a nepripisuji se automaticky OpenSSL/Toru.")
-        lines.append("  Detail optimizer/tor-final-lto-optimizations.csv obsahuje i sloupec ModulPodleLokace.")
-        lines.append("  final-lto-location-modules.csv obsahuje raw remarks a unikatni rozhodnuti seskupene podle zdrojove lokace.")
-        lines.append("  final-lto-location-decisions.csv a final-lto-location-files.csv rozkladaji unikatni success/failure zaznamy podle lokace.")
-        lines.append("  Systemove hlavicky jsou oddeleny; neznamy zdroj neni automaticky prirazen Toru.")
+        lines.append("  Final LTO grouping uses location.file in LTRANS JSON; this is the remark location, not necessarily the owner of the optimized function.")
+        lines.append("  Inline/fortify/system header remarks are grouped under system/toolchain and are not automatically attributed to OpenSSL or Tor.")
+        lines.append("  optimizer/tor-final-lto-optimizations.csv includes the ModuleByLocation column.")
+        lines.append("  final-lto-location-modules.csv contains raw remarks and unique decisions grouped by source location.")
+        lines.append("  final-lto-location-decisions.csv and final-lto-location-files.csv break down unique success/failure records by location.")
+        lines.append("  System headers are separate; unknown sources are not automatically attributed to Tor.")
     lines.append("")
-    lines.append("Vsech 7 GCC-PGO komponent musi mit vlastni opt-record archiv; stats.py pri chybejicim nebo prazdnem archivu skonci chybou.")
+    lines.append("All seven GCC-PGO components must have their own opt-record archive; stats.py fails if an archive is missing or empty.")
     lines.append("")
-    lines.append("Build diagnostika po modulech (pocet v zachycenem build logu):")
+    lines.append("Build diagnostics by module (counts from captured build logs):")
     for module in MODULES:
         d = build_diag[module]
         lines.append(
@@ -977,31 +985,31 @@ def write_summary(
             f"-fprofile-use={d['fprofile_use_mentions']}"
         )
     lines.append("")
-    lines.append("Soubory v statistics.zip:")
+    lines.append("Files in the statistics ZIP:")
     if (result / "profiles").exists():
         lines.append("  profiles/* - raw GCNO/GCDA, function and arc counters, compatibility inventory")
-    lines.append("  pgo-module-summary.csv    - hlavni prehled PGO pro Tor + vsechny PGO knihovny")
-    lines.append("  profiles.csv              - kolik .gcda mel kazdy PGO modul pri sestaveni test")
-    lines.append("  build-diagnostics.csv     - PGO warningy a pritomnost profile-use voleb v build logu")
-    lines.append("  optimizer-summary.csv     - oddelena kompilace, build probes, pomocne LTO a finalni Tor LTO")
-    lines.append("  component-lto-inventory.csv - konkretni pomocne/probe LTO cile uvnitr sestaveni komponent")
-    lines.append("  optimizer-counts.csv      - inlining/vectorizace/unroll/specializace/profil podle faze a vysledku")
-    lines.append("  quality-counts.csv        - GCC count.quality rozdeleni")
-    lines.append("  optimizer/*-optimizations.csv - konkretni rozhodnuti test kompilatoru")
+    lines.append("  pgo-module-summary.csv    - main PGO overview for Tor and all PGO libraries")
+    lines.append("  profiles.csv              - GCDA count for each PGO module during the TEST build")
+    lines.append("  build-diagnostics.csv     - PGO warnings and profile-use options in build logs")
+    lines.append("  optimizer-summary.csv     - separate compilation, build probes, helper LTO and final Tor LTO")
+    lines.append("  component-lto-inventory.csv - individual helper/probe LTO targets within component builds")
+    lines.append("  optimizer-counts.csv      - inlining/vectorization/unrolling/specialization/profile by phase and outcome")
+    lines.append("  quality-counts.csv        - GCC count.quality distribution")
+    lines.append("  optimizer/*-optimizations.csv - individual TEST compiler decisions")
     if final_lto_result:
-        lines.append("  optimizer/tor-final-lto-optimizations.csv - rozhodnuti z LTRANS zaverecneho Tor linku")
-        lines.append("  lto/tor-lto-opt-records.tar.gz - puvodni machine-readable LTRANS JSON")
-        lines.append("  lto-final-summary.csv - souhrn machine-readable final LTO zaznamu")
-        lines.append("  final-lto-location-modules.csv - finalni WPA/LTRANS remarks a unikatni rozhodnuti podle zdrojove lokace")
-        lines.append("  final-lto-location-decisions.csv - finalni rozhodnuti podle lokacni skupiny/kategorie/vysledku")
-        lines.append("  final-lto-location-files.csv - detail finalnich rozhodnuti podle zdrojoveho souboru")
+        lines.append("  optimizer/tor-final-lto-optimizations.csv - LTRANS decisions from the final Tor link")
+        lines.append("  lto/tor-lto-opt-records.tar.gz - original machine-readable LTRANS JSON")
+        lines.append("  lto-final-summary.csv - summary of machine-readable final LTO records")
+        lines.append("  final-lto-location-modules.csv - final WPA/LTRANS remarks and unique decisions by source location")
+        lines.append("  final-lto-location-decisions.csv - final decisions by location group/category/outcome")
+        lines.append("  final-lto-location-files.csv - final decisions by source file")
     if ipa_result:
-        lines.append("  lto/tor-lto-ipa-dumps.tar.gz - kompletni WPA/LTRANS IPA dumpy vcetne cross-module rozhodnuti")
-        lines.append("  lto/ipa-dump-inventory.csv - inventar IPA dumpu podle faze a pruchodu")
-    lines.append("  build-pgo/*.txt           - vyfiltrovane PGO diagnosticke radky z build logu")
-    lines.append("  test-summaries/*         - puvodni PGO/runtime souhrny primo z test ZIPu")
+        lines.append("  lto/tor-lto-ipa-dumps.tar.gz - complete WPA/LTRANS IPA dumps including cross-module decisions")
+        lines.append("  lto/ipa-dump-inventory.csv - IPA dump inventory by phase and pass")
+    lines.append("  build-pgo/*.txt           - filtered PGO diagnostic lines from build logs")
+    lines.append("  test-summaries/*         - original PGO/runtime summaries from the TEST ZIP")
     lines.append("")
-    lines.append("Poznamka: pocty optimizer remarks nejsou benchmark a samy o sobe neprokazuji zrychleni.")
+    lines.append("Note: optimizer remark counts are not benchmarks and do not by themselves establish speedups.")
 
     (result / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
 
@@ -1066,28 +1074,17 @@ def profile_key(name,module,notes=False):
     return root+name.rsplit('.',1)[0]
 
 
-def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
-    dest=result/'profiles'; dest.mkdir()
-    gen=gen_path or root/f'{instance}-gen-build-logs.zip'
+def resolve_gen_path(root, instance, gen_path):
+    gen = gen_path or root / f'{instance}-gen-build-logs.zip'
     if not gen.is_file() and gen_path is None:
-        gen=root/f'{instance}_gen.tar'
-    pgo=pgo_path or root/'pgo'
-    if not gen.is_file() or not pgo.exists():
-        raise ValueError(f'GCNO/GCDA inputs missing: {gen}, {pgo}. Supply --gen and --pgo, or --skip-profile-analysis.')
-    notes={}; data={}; rawnotes={}
-    def read_notes_zip(z):
-        for module in MODULES:
-            matches=[n for n in z.namelist() if n.rsplit('/',1)[-1]==module+'-gcno.tar.gz']
-            if len(matches)!=1: raise ValueError(f'GCNO archive missing/ambiguous: {module}')
-            blob=z.read(matches[0]); rawnotes[module]=blob
-            with tarfile.open(fileobj=io.BytesIO(blob),mode='r:gz') as t:
-                for m in t:
-                    if m.isfile() and m.name.endswith('.gcno'):
-                        key=profile_key(m.name,module,True)
-                        if key in notes: raise ValueError('Duplicate GCNO: '+key)
-                        notes[key]=t.extractfile(m).read()
+        gen = root / f'{instance}_gen.tar'
+    return gen
+
+
+@contextmanager
+def open_gen_build_logs(gen):
     if gen.suffix.lower()=='.zip':
-        with ZipFile(gen) as z: read_notes_zip(z)
+        with ZipFile(gen) as z: yield z
     else:
         # Docker save TAR: locate the embedded GEN build-log ZIP, not arbitrary layer files.
         found=[]
@@ -1105,7 +1102,30 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
                 except tarfile.ReadError: continue
         unique={hashlib.sha256(b).digest():b for b in found}
         if len(unique)!=1: raise ValueError('GEN TAR has no unique build-logs ZIP; export GEN build logs separately')
-        with ZipFile(io.BytesIO(next(iter(unique.values())))) as z: read_notes_zip(z)
+        with ZipFile(io.BytesIO(next(iter(unique.values())))) as z: yield z
+
+
+def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
+    dest=result/'profiles'; dest.mkdir()
+    gen=resolve_gen_path(root, instance, gen_path)
+    pgo=pgo_path or root/'pgo'
+    if not gen.is_file() or not pgo.exists():
+        raise ValueError(f'GCNO/GCDA inputs missing: {gen}, {pgo}. Supply --gen and --pgo, or --skip-profile-analysis.')
+    notes={}; data={}; rawnotes={}
+    def read_notes_zip(z):
+        for module in MODULES:
+            matches=[n for n in z.namelist() if n.rsplit('/',1)[-1]==module+'-gcno.tar.gz']
+            if len(matches)!=1: raise ValueError(f'GCNO archive missing/ambiguous: {module}')
+            blob=z.read(matches[0]); rawnotes[module]=blob
+            with tarfile.open(fileobj=io.BytesIO(blob),mode='r:gz') as t:
+                for m in t:
+                    if m.isfile() and m.name.endswith('.gcno'):
+                        key=profile_key(m.name,module,True)
+                        if key in notes: raise ValueError('Duplicate GCNO: '+key)
+                        notes[key]=t.extractfile(m).read()
+    with open_gen_build_logs(gen) as z:
+        read_notes_zip(z)
+        gen_audit = read_build_audit(z, result, 'GEN')
     def add(name,b):
         normalized=name.replace('\\','/').replace('#','/')
         for module in MODULES:
@@ -1164,13 +1184,387 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
         if module_counts[k]!=expected.get(k): lines.append('WARNING: input count differs from TEST')
     (dest/'profile-validation.txt').write_text('\n'.join(lines)+'\n',encoding='utf-8')
     print('GCOV profile analysis:',dict(counts),flush=True)
+    return gen_audit
+
+
+# Audit schemas are produced by the GEN/FINAL Dockerfiles. Keep evidence sources
+# separate: compile-db is a plan, verbose-log is an observed command line.
+AUDIT_COMPONENTS = (*MODULES, 'glibc')
+AUDIT_FLAGS = ('Optimization', 'March', 'Mtune', 'LTO', 'PGO_last_seen',
+               'ProfileDir', 'ProfileUpdate', 'StackProtector', 'StackClash',
+               'CFProtection', 'AutoVarInit', 'Fortify', 'Export')
+AUDIT_COMMAND_KEY = ('Component', 'Evidence', 'Kind', 'Scope', 'Source', 'Output')
+AUDIT_SCHEMAS = {
+    'compiler-flags.tsv': ('Component', 'Evidence', 'Location', 'Kind', 'Scope', 'Source', 'Output', *AUDIT_FLAGS),
+    'compiler-commands.tsv': ('Component', 'Evidence', 'Location', 'Kind', 'Scope', 'Source', 'Output', 'Command'),
+    'flag-conflicts.txt': ('Component', 'Location', 'Finding', 'Group', 'Evidence'),
+    'compiler-summary.tsv': ('Component', 'CompileCommands', 'LinkCommands', 'Evidence', 'Status'),
+    'linked-libraries.tsv': ('Library', 'ExpectedPath', 'Status', 'ObservedPaths'),
+    'linker-inputs.tsv': ('Path', 'MapLoad', 'MemberReference'),
+}
+AUDIT_RAW = ('audit-summary.txt', 'tor-link.map', 'tor-link-trace.log',
+             'zlib-compile-commands.json', 'zstd-compile-commands.json', *AUDIT_SCHEMAS)
+
+
+def audit_csv(path, header, rows):
+    with path.open('w', newline='', encoding='utf-8-sig') as f:
+        writer = csv.writer(f, quoting=csv.QUOTE_ALL)
+        writer.writerow(header)
+        writer.writerows(rows)
+
+
+def read_build_audit(archive, result, phase):
+    """Preserve the producer's evidence, never turn missing data into a PASS."""
+    dest = result / 'audit' / phase.lower()
+    entries = {}
+    for item in archive.infolist():
+        name = item.filename.removeprefix('./')
+        if name.startswith('audit/') and not item.is_dir():
+            base = name.removeprefix('audit/')
+            if base in AUDIT_RAW:
+                if base in entries:
+                    raise ValueError(f'{phase}: duplicate audit entry {base}')
+                entries[base] = item
+    data = {'phase': phase, 'status': 'ABSENT', 'tables': {}, 'issues': [], 'inventory': []}
+    if entries:
+        dest.mkdir(parents=True, exist_ok=True)
+    for name in AUDIT_RAW:
+        item = entries.get(name)
+        if item is None:
+            data['inventory'].append((phase, name, 'MISSING', ''))
+            if entries: data['issues'].append(f'missing: {name}')
+            continue
+        with archive.open(item) as src, (dest / name).open('wb') as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        status = 'PRESENT' if item.file_size else 'EMPTY'
+        if name in AUDIT_SCHEMAS:
+            try:
+                with (dest / name).open(encoding='utf-8-sig', newline='') as f:
+                    reader = csv.DictReader(f, delimiter='\t', strict=True)
+                    if tuple(reader.fieldnames or ()) != AUDIT_SCHEMAS[name]:
+                        raise ValueError('unexpected header')
+                    rows = list(reader)
+                    if any(None in row or None in row.values() for row in rows):
+                        raise ValueError('invalid column count')
+                data['tables'][name] = rows
+                status = 'PARSED'
+                if not rows and name != 'flag-conflicts.txt':
+                    status = 'NO_ROWS'
+            except (ValueError, csv.Error, UnicodeError) as exc:
+                status = 'INVALID'
+                data['issues'].append(f'{name}: {exc}')
+        elif name.endswith('.json') and item.file_size:
+            try:
+                doc = jloads((dest / name).read_bytes())
+                if not isinstance(doc, list) or not all(isinstance(r, dict) for r in doc):
+                    raise ValueError('expected CMake command array')
+                status = 'PARSED' if doc else 'NO_ROWS'
+            except (ValueError, UnicodeError) as exc:
+                status = 'INVALID'
+                data['issues'].append(f'{name}: {exc}')
+        if status in ('EMPTY', 'NO_ROWS'):
+            data['issues'].append(f'{name}: {status}')
+        data['inventory'].append((phase, name, status, item.file_size))
+    summary = ''
+    if entries:
+        summary = (dest / 'audit-summary.txt').read_text(errors='replace') if 'audit-summary.txt' in entries else ''
+        if not re.search(r'^Phase:\s*' + ('FINAL' if phase == 'TEST' else 'GEN') + r'\s*$', summary, re.M):
+            data['issues'].append('missing or unexpected producer phase')
+        if 'audit parser failed' in summary.lower():
+            data['issues'].append('producer audit parser failed')
+        data['status'] = 'PARTIAL' if data['issues'] else 'PRESENT'
+    data['producer'], data['component_coverage'] = audit_producer_info(summary, bool(entries))
+    if data['producer'] == 'UNSUPPORTED_FORMAT':
+        data['issues'].append('unsupported audit format')
+        data['status'] = 'UNSUPPORTED_FORMAT'
+    data['runtime_text'] = read_zip_text(archive, 'runtime-validation.log')
+    return data
+
+
+
+def audit_scope(row):
+    """Keep the original producer scope, with narrow test-name refinements."""
+    scope = row['Scope']
+    if scope != 'build':
+        return scope
+    paths = (row['Source'], row['Output'])
+    if row['Component'] == 'glibc' and any(
+        re.search(r'(?:^|/)tst-[^/]+', path) for path in paths
+    ):
+        return 'probe/test'
+    if row['Component'] == 'tcmalloc' and any(
+        re.search(r'(?:^|/)[^/]*unittest(?:[-._/]|$)', path) for path in paths
+    ):
+        return 'probe/test'
+    return scope
+
+
+def audit_pair_key(row):
+    return (row['Component'], row['Evidence'], row['Kind'], audit_scope(row),
+            row['Source'], row['Output'])
+
+
+def audit_difference_class(flag, gen, test):
+    gv, tv = gen[flag], test[flag]
+    transition = (gen['PGO_last_seen'].split('=', 1)[0] == '-fprofile-generate'
+                  and test['PGO_last_seen'].split('=', 1)[0] == '-fprofile-use')
+    if transition:
+        if flag == 'PGO_last_seen':
+            return 'EXPECTED_PGO_TRANSITION'
+        # Only the actual known project transition, not arbitrary directory
+        # or counter-update changes.
+        if flag == 'ProfileDir' and not gv and tv == '-fprofile-dir=/var/lib/tor/pgo':
+            return 'EXPECTED_PGO_TRANSITION'
+        if flag == 'ProfileUpdate' and gv == '-fprofile-update=atomic' and not tv:
+            return 'EXPECTED_PGO_TRANSITION'
+    if not gv or not tv:
+        return 'NOT_RECORDED_ON_ONE_SIDE'
+    return 'REVIEW_DIFFERENCE'
+
+
+def audit_producer_info(summary, present):
+    """Infer the producer format from explicit summary fields, not file dates."""
+    if not present:
+        return 'ABSENT', {}
+    if 'observed_compile=' in summary and 'object_inventory=' in summary:
+        version = 'EXTENDED_COVERAGE'
+    else:
+        return 'UNSUPPORTED_FORMAT', {}
+    components = {}
+    for line in summary.splitlines():
+        match = re.match(r'^(\w+): compile=(\d+), link=(\d+), (.*), ([A-Z_]+)$', line)
+        if not match or match[1] not in AUDIT_COMPONENTS:
+            continue
+        fields = dict(re.findall(r'(\w+)=(\w+)', match[4]))
+        components[match[1]] = {
+            'status': match[5],
+            **{key: fields.get(key, '') for key in (
+                'observed_compile', 'planned_compile', 'log_candidates',
+                'rejected', 'other', 'observed_outputs', 'object_inventory',
+                'object_matched', 'unresolved_responses')},
+        }
+    return version, components
+
+
+GLIBC_LINK_NAMES = (
+    'libc.so', 'libc.so.6', 'libm.so', 'libm.so.6', 'libc_nonshared.a',
+    'ld-linux-x86-64.so.2', 'Scrt1.o', 'crt1.o', 'crti.o', 'crtn.o',
+)
+
+
+def audit_glibc_rows(build):
+    """Report linker inputs and runtime evidence separately.
+
+    A map LOAD is not proof of retained machine code. A referenced archive
+    member may have been eliminated by LTO or section garbage collection.
+    Runtime evidence comes only from the Tor linkage subsection.
+    """
+    phase = build['phase']
+    inputs = (build['tables'].get('linker-inputs.tsv')
+              if build.get('producer') == 'EXTENDED_COVERAGE' else None)
+    if inputs is not None:
+        for name in GLIBC_LINK_NAMES:
+            matched = [r for r in inputs if r['Path'].rsplit('/', 1)[-1] == name
+                       and (r['MapLoad'] == '1' or r['MemberReference'] == '1')]
+            paths = sorted({r['Path'] for r in matched})
+            custom = any(p.startswith('/opt/glibc/') for p in paths)
+            other = any(not p.startswith('/opt/glibc/') for p in paths)
+            status = ('MIXED_LINK_INPUTS' if custom and other else
+                      'CUSTOM_LINK_INPUT' if custom else
+                      'OTHER_LINK_INPUT' if other else 'NOT_OBSERVED')
+            yield (phase, 'link', name, status, ','.join(paths),
+                   'yes' if any(r['MemberReference'] == '1' for r in matched) else 'no',
+                   'linker-inputs.tsv')
+    else:
+        for name in GLIBC_LINK_NAMES:
+            yield (phase, 'link', name, 'NOT_AVAILABLE', '', '', '')
+    runtime = build.get('runtime_text', '') if build.get('producer') == 'EXTENDED_COVERAGE' else ''
+    # Do not infer the actual loader from the RHS of an ldd alias.
+    section = re.search(r'^Tor runtime linkage:\s*\n(.*?)(?:\n\s*\n|\Z)', runtime, re.M | re.S)
+    linkage = section[1] if section else ''
+    for name in ('libc.so.6', 'libm.so.6'):
+        hit = re.search(r'^\s*' + re.escape(name) + r'\s*=>\s*(\S+)', linkage, re.M)
+        path = hit[1] if hit else ''
+        status = ('CUSTOM_RUNTIME' if path.startswith('/opt/glibc/') else
+                  'OTHER_RUNTIME' if path and path != 'not' else
+                  'NOT_RESOLVED' if path == 'not' else 'NOT_AVAILABLE')
+        yield (phase, 'runtime', name, status, path, '',
+               'runtime-validation.log' if hit else '')
+
+
+def write_audit_statistics(result, gen, test):
+    dest = result / 'audit'
+    dest.mkdir(exist_ok=True)
+    builds = (gen, test)
+    audit_csv(dest / 'inventory.csv', ('Phase', 'File', 'Status', 'Bytes'),
+              (row for b in builds for row in b['inventory']))
+    def table(b, name):
+        return b['tables'].get(name, []) if b.get('producer') == 'EXTENDED_COVERAGE' else []
+    for name, output in [('compiler-summary.tsv', 'compiler-summary.csv'),
+                         ('linked-libraries.tsv', 'linked-libraries.csv'),
+                         ('linker-inputs.tsv', 'linker-inputs.csv'),
+                         ('flag-conflicts.txt', 'flag-findings.csv')]:
+        header = AUDIT_SCHEMAS[name]
+        audit_csv(dest / output, ('Phase', *header),
+                  ((b['phase'], *(r[k] for k in header)) for b in builds for r in table(b, name)))
+
+    distributions = Counter()
+    coverage = Counter()
+    findings = Counter()
+    indices = []
+    for b in builds:
+        phase = b['phase']
+        index = {}
+        for r in table(b, 'compiler-flags.tsv'):
+            group = (r['Component'], r['Evidence'], r['Kind'], audit_scope(r))
+            coverage[(phase, *group)] += 1
+            for flag in AUDIT_FLAGS:
+                distributions[(phase, *group, flag, r[flag])] += 1
+            # Compare exact source/output identities only. No cross-evidence
+            # matching, basename guessing, or pairing unidentified objects/probes.
+            if audit_scope(r) == 'probe/test' or not r['Output'] or (r['Kind'] == 'compile' and not r['Source']):
+                continue
+            if r['Kind'] not in ('compile', 'link') or (r['Kind'] == 'link' and r['Scope'] != 'final-tor'):
+                continue
+            key = audit_pair_key(r)
+            index.setdefault(key, []).append(r)
+        for r in table(b, 'flag-conflicts.txt'):
+            findings[(phase, r['Component'], r['Finding'], r['Group'])] += 1
+        indices.append(index)
+    audit_csv(dest / 'compiler-coverage.csv', ('Phase', 'Component', 'Evidence', 'Kind', 'Scope', 'Commands'),
+              ((*k, v) for k, v in sorted(coverage.items())))
+    audit_csv(dest / 'flag-distribution.csv', ('Phase', 'Component', 'Evidence', 'Kind', 'Scope', 'Flag', 'Value', 'Commands'),
+              ((*k, v) for k, v in sorted(distributions.items())))
+    audit_csv(dest / 'finding-counts.csv', ('Phase', 'Component', 'Finding', 'Group', 'Count'),
+              ((*k, v) for k, v in sorted(findings.items())))
+
+    pair_counts = Counter()
+    difference_counts = Counter()
+    a, b = indices
+    def differences():
+        for key in sorted(a.keys() | b.keys()):
+            ga, tb = a.get(key, []), b.get(key, [])
+            group = key[:4]
+            if len(ga) > 1 or len(tb) > 1:
+                status = 'AMBIGUOUS'
+            elif not ga:
+                status = 'TEST_ONLY'
+            elif not tb:
+                status = 'GEN_ONLY'
+            else:
+                status = 'PAIRED'
+            pair_counts[(*group, status)] += 1
+            if status != 'PAIRED':
+                continue
+            for flag in AUDIT_FLAGS:
+                gv, tv = ga[0][flag], tb[0][flag]
+                if gv == tv:
+                    continue
+                classification = audit_difference_class(flag, ga[0], tb[0])
+                difference_counts[(*group, flag, classification)] += 1
+                yield (*key, flag, gv, tv, classification, ga[0]['Location'], tb[0]['Location'])
+    comparable = all(x.get('producer') == 'EXTENDED_COVERAGE'
+                     and bool(x['tables'].get('compiler-flags.tsv')) for x in builds)
+    audit_csv(dest / 'gen-test-flag-differences.csv', (*AUDIT_COMMAND_KEY, 'Flag', 'GEN', 'TEST', 'Classification', 'GENLocation', 'TESTLocation'),
+              differences() if comparable else ())
+    audit_csv(dest / 'gen-test-pairing.csv', ('Component', 'Evidence', 'Kind', 'Scope', 'Status', 'Count'),
+              ((*k, v) for k, v in sorted(pair_counts.items())))
+    audit_csv(dest / 'gen-test-difference-counts.csv', ('Component', 'Evidence', 'Kind', 'Scope', 'Flag', 'Classification', 'Count'),
+              ((*k, v) for k, v in sorted(difference_counts.items())))
+
+    # Report denominators as eligible captured commands, not all compiled objects.
+    # An ambiguous identity is never treated as a successful match.
+    pairing_groups = sorted({key[:4] for index in indices for key in index})
+    pairing_coverage = []
+    for group in pairing_groups:
+        gn = sum(len(rows) for key, rows in a.items() if key[:4] == group)
+        tn = sum(len(rows) for key, rows in b.items() if key[:4] == group)
+        paired = pair_counts[(*group, 'PAIRED')] if comparable else None
+        pairing_coverage.append((*group, gn, tn,
+                                 paired if paired is not None else '',
+                                 round(100 * paired / gn, 4) if gn and paired is not None else '',
+                                 round(100 * paired / tn, 4) if tn and paired is not None else '',
+                                 pair_counts[(*group, 'AMBIGUOUS')] if comparable else '',
+                                 'AVAILABLE' if comparable else 'NOT_AVAILABLE'))
+    audit_csv(dest / 'gen-test-pairing-coverage.csv',
+              ('Component', 'Evidence', 'Kind', 'Scope', 'GENEligibleCommands',
+               'TESTEligibleCommands', 'Paired', 'GENPairedPercent',
+               'TESTPairedPercent', 'AmbiguousIdentities', 'ComparisonStatus'),
+              pairing_coverage)
+    producer_fields = ('observed_compile', 'planned_compile', 'log_candidates',
+                       'rejected', 'other', 'observed_outputs', 'object_inventory',
+                       'object_matched', 'unresolved_responses')
+    audit_csv(dest / 'producer-coverage.csv',
+              ('Phase', 'ProducerFormat', 'Component', 'ProducerStatus', *producer_fields),
+              ((x['phase'], x.get('producer', x['status'] if x['status'] in ('ABSENT', 'UNREADABLE') else 'UNKNOWN_FORMAT'), comp,
+                x.get('component_coverage', {}).get(comp, {}).get('status', 'NOT_AVAILABLE'),
+                *(x.get('component_coverage', {}).get(comp, {}).get(field, '') for field in producer_fields))
+               for x in builds for comp in AUDIT_COMPONENTS))
+    glibc_rows = [row for x in builds for row in audit_glibc_rows(x)]
+    audit_csv(dest / 'glibc-provenance.csv',
+              ('Phase', 'Stage', 'Library', 'Status', 'ObservedPaths', 'MemberReference', 'Evidence'),
+              glibc_rows)
+
+    links = []
+    for x in builds:
+        rows = table(x, 'linked-libraries.tsv')
+        links.append({r['Library']: r for r in rows})
+    audit_csv(dest / 'gen-test-link-libraries.csv', ('Library', 'GENExpectedPath', 'TESTExpectedPath', 'GENStatus', 'TESTStatus', 'GENObservedPaths', 'TESTObservedPaths'),
+              ((name, links[0].get(name, {}).get('ExpectedPath', ''), links[1].get(name, {}).get('ExpectedPath', ''),
+                links[0].get(name, {}).get('Status', 'NOT_AVAILABLE'), links[1].get(name, {}).get('Status', 'NOT_AVAILABLE'),
+                links[0].get(name, {}).get('ObservedPaths', ''), links[1].get(name, {}).get('ObservedPaths', ''))
+               for name in sorted(links[0].keys() | links[1].keys())))
+
+    lines = ['GEN / TEST compiler and linker audit (report only)',
+             'PRESENT means audit artifacts parsed, not security or build validation PASS.',
+             'compile-db = planned; verbose-log = observed command line; never add them as unique objects.',
+             'Blank flag = not recorded, not necessarily disabled. PGO_last_seen is not full effective PGO state.',
+             'ORDERED_FLAGS / REVIEW_BASELINE are producer review items, not confirmed defects.',
+             'Archive member references can include discarded sections; LTO can eliminate or inline code.',
+             'Linker trace comes from the full Tor build log, not exclusively the final link.',
+             'Comparison pairs only unique exact source/output + component/evidence/kind/scope identities; probes and helper links excluded.',
+             'GEN/TEST comparison requires the current audit format on both sides; no path repair or guessing.',
+             'Known glibc tst-* and tcmalloc unittest targets are classified as probes/tests in derived coverage and pairing.',
+             'Pairing percentages measure eligible captured commands, not full compilation coverage.',
+             'producer-coverage.csv retains the reported object inventory and unresolved response counts, when available.',
+             'glibc-provenance.csv reports link inputs and runtime resolution separately.',
+             'Matching names do not prove source revision or profile compatibility.']
+    for x in builds:
+        phase = x['phase']
+        lines.extend(('', f'{phase}: {x["status"]}; producer format: {x.get("producer", x["status"] if x["status"] in ("ABSENT", "UNREADABLE") else "UNKNOWN_FORMAT")}'))
+        if x.get('producer') == 'UNSUPPORTED_FORMAT':
+            lines.append('  WARNING: unsupported audit format; command comparison requires current audit data.')
+        elif x.get('producer') == 'EXTENDED_COVERAGE':
+            lines.append('  Object coverage is reported only where the producer supplied an inventory.')
+        lines.extend('  WARNING: ' + issue for issue in x['issues'])
+        for comp in AUDIT_COMPONENTS:
+            totals = {ev: sum(n for (ph, c, e, k, _s), n in coverage.items() if ph == phase and c == comp and e == ev and k == 'compile') for ev in ('verbose-log', 'compile-db')}
+            count = sum(n for (ph, c, _f, _g), n in findings.items() if ph == phase and c == comp)
+            if x.get('producer') == 'EXTENDED_COVERAGE' and 'compiler-flags.tsv' in x['tables']:
+                lines.append(f'  {comp}: observed={totals["verbose-log"]}; planned={totals["compile-db"]}; findings={count if "flag-conflicts.txt" in x["tables"] else "unknown"}')
+        for r in table(x, 'linked-libraries.tsv'):
+            lines.append(f'  {r["Library"]}: {r["Status"]}; {r["ObservedPaths"] or "none"}')
+    lines.extend(('', 'GEN/TEST command comparison: ' + ('AVAILABLE' if comparable else 'NOT_AVAILABLE')))
+    if comparable and any(x['status'] != 'PRESENT' for x in builds):
+        lines.append('  WARNING: comparison uses partial audit evidence.')
+    if comparable:
+        for comp, evidence, kind, scope, gn, tn, paired, gp, tp, ambiguous, _status in pairing_coverage:
+            if kind == 'compile' and evidence == 'verbose-log':
+                lines.append(f'  {comp} ({scope}): {paired} pairs; GEN={gn} eligible ({gp}% paired); TEST={tn} eligible ({tp}% paired); ambiguous={ambiguous}')
+    for status in ('PAIRED', 'GEN_ONLY', 'TEST_ONLY', 'AMBIGUOUS'):
+        lines.append(f'  {status}: {sum(v for k,v in pair_counts.items() if k[-1] == status) if comparable else "unknown"}')
+    for status in ('EXPECTED_PGO_TRANSITION', 'NOT_RECORDED_ON_ONE_SIDE', 'REVIEW_DIFFERENCE'):
+        lines.append(f'  {status}: {sum(v for k,v in difference_counts.items() if k[-1] == status) if comparable else "unknown"}')
+    (dest / 'summary.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8-sig')
+    return f'GEN={gen["status"]}; TEST={test["status"]}; comparison={"available" if comparable else "not available"}'
 
 
 def find_default_input(root: Path, instance: str) -> Path:
-    preferred = root / f"{instance}-test-build-logs.zip"
+    filename = "alpha-test-build-logs.zip" if instance == "alpha" else "beta-export-build-logs.zip"
+    preferred = root / filename
     if preferred.is_file():
         return preferred
-    raise FileNotFoundError(f"Chybi {preferred.name}.")
+    raise FileNotFoundError(f"Missing: {preferred.name}.")
 
 
 def make_statistics(
@@ -1186,16 +1580,16 @@ def make_statistics(
     started = time.monotonic()
     archive_path = archive_path.resolve()
     if not archive_path.is_file():
-        raise FileNotFoundError(f"Chybi {archive_path}")
+        raise FileNotFoundError(f"Missing: {archive_path}")
 
     # Basic ZIP validation before starting expensive workers.
     with ZipFile(archive_path) as archive:
         names = set(archive.namelist())
         if "pgo-input-summary.txt" not in names:
-            raise ValueError("Ve test ZIPu chybi pgo-input-summary.txt.")
+            raise ValueError("Missing pgo-input-summary.txt in TEST ZIP.")
         missing_logs = [BUILD_LOGS[m] for m in MODULES if BUILD_LOGS[m] not in names]
         if missing_logs:
-            raise ValueError("Ve test ZIPu chybi build logy: " + ", ".join(missing_logs))
+            raise ValueError("Missing build logs in TEST ZIP: " + ", ".join(missing_logs))
         required_opt = [
             item
             for m in MODULES
@@ -1204,17 +1598,17 @@ def make_statistics(
         missing_opt = [name for name in required_opt if name not in names]
         if missing_opt:
             raise ValueError(
-                "test nema kompletni optimizer records pro vsechny PGO moduly. Chybi: "
+                "TEST lacks complete optimizer records for all PGO modules. Missing: "
                 + ", ".join(missing_opt)
             )
         lto_present = [name for name in FINAL_LTO_ARTIFACTS if name in names]
         if lto_present and len(lto_present) != len(FINAL_LTO_ARTIFACTS):
             missing_lto = [name for name in FINAL_LTO_ARTIFACTS if name not in names]
-            raise ValueError("Final Tor LTO diagnostika je neuplna. Chybi: " + ", ".join(missing_lto))
+            raise ValueError("Final Tor LTO diagnostics are incomplete. Missing: " + ", ".join(missing_lto))
         if require_lto and len(lto_present) != len(FINAL_LTO_ARTIFACTS):
             raise ValueError(
-                "Vstupni build ZIP nema kompletni final Tor LTO diagnostiku. "
-                "Je potreba pouzit Dockerfile s PGO_OPT_RECORD=1. Chybi: "
+                "Input build ZIP lacks complete final Tor LTO diagnostics. "
+                "Use a Dockerfile with PGO_OPT_RECORD=1. Missing: "
                 + ", ".join(name for name in FINAL_LTO_ARTIFACTS if name not in names)
             )
 
@@ -1227,7 +1621,25 @@ def make_statistics(
         profiles = write_profile_csv(result, raw.get("pgo-input-summary.txt", ""))
         build_diag = write_build_diagnostics(archive_path, result)
         if not skip_profile_analysis:
-            profile_analysis(root,result,instance,gen_path,pgo_path,profiles)
+            gen_audit = profile_analysis(root,result,instance,gen_path,pgo_path,profiles)
+        else:
+            gen = resolve_gen_path(root, instance, gen_path)
+            if gen.is_file():
+                try:
+                    with open_gen_build_logs(gen) as z:
+                        gen_audit = read_build_audit(z, result, 'GEN')
+                except (OSError, ValueError, tarfile.TarError, BadZipFile) as exc:
+                    gen_audit = {'phase': 'GEN', 'status': 'UNREADABLE', 'tables': {},
+                                 'issues': [f'GEN audit could not be read: {exc}'],
+                                 'inventory': [('GEN', n, 'UNKNOWN', '') for n in AUDIT_RAW]}
+            else:
+                gen_audit = {'phase': 'GEN', 'status': 'ABSENT', 'tables': {},
+                             'issues': ['GEN input not available'],
+                             'inventory': [('GEN', n, 'MISSING', '') for n in AUDIT_RAW]}
+        with ZipFile(archive_path) as z:
+            test_audit = read_build_audit(z, result, 'TEST')
+        audit_status = write_audit_statistics(result, gen_audit, test_audit)
+        print('Build audit:', audit_status, flush=True)
 
         final_lto_result = None
         ipa_result = None
@@ -1237,14 +1649,14 @@ def make_statistics(
             final_lto_result = process_final_lto_optimizer_records(archive_path, result)
             ipa_result = process_final_lto_ipa_dumps(archive_path, result)
         else:
-            print("POZNAMKA: vstup neobsahuje final Tor LTO dumpy; zpracovavam starsi format ZIPu.", flush=True)
+            print("NOTE: input has no final Tor LTO dumps; processing legacy ZIP format.", flush=True)
 
         opt_modules = list(MODULES)
         workers = min(max(1, jobs), len(opt_modules))
         print(
-            f"{instance.upper()} test: {len(MODULES)} GCC-PGO modulu + "
-            f"{'finalni Tor LTO' if final_lto_result else 'legacy bez finalniho LTO'}, "
-            "zadny nopgo build.",
+            f"{instance.upper()} test: {len(MODULES)} GCC-PGO modules + "
+            f"{'final Tor LTO' if final_lto_result else 'legacy without final LTO'}, "
+            "no nopgo build.",
             flush=True,
         )
 
@@ -1269,13 +1681,13 @@ def make_statistics(
                     if value != last_seen.get(module):
                         last_seen[module] = value
                         print(
-                            f"[{time.monotonic()-started:6.1f} s] {module:9} {value:5} opt-record souboru",
+                            f"[{time.monotonic()-started:6.1f} s] {module:9} {value:5} opt-record files",
                             flush=True,
                         )
                 for future in ready:
                     module = pending.pop(future)
                     optimizer_results[module] = future.result()
-                    print(f"[{time.monotonic()-started:6.1f} s] {module:9} hotovo", flush=True)
+                    print(f"[{time.monotonic()-started:6.1f} s] {module:9} done", flush=True)
 
         # Keep deterministic module order in every output.
         optimizer_results = {module: optimizer_results[module] for module in MODULES}
@@ -1286,6 +1698,12 @@ def make_statistics(
             final_lto_result, ipa_result,
         )
 
+        with (result / 'summary.txt').open('a', encoding='utf-8') as f:
+            f.write('\nBuild audit: ' + audit_status + '\n')
+            f.write('  audit/summary.txt - compiler/linker evidence and GEN/TEST comparison\n')
+            f.write('  audit/gen/, audit/test/ - original audit artifacts, if available\n')
+            f.write('  audit/*.csv - inventory, coverage, flags, findings, pairing and library provenance\n')
+
         # Move per-module optimizer CSVs under result/optimizer/.
         worker_optimizer = scratch / "optimizer"
         target_optimizer = result / "optimizer"
@@ -1295,7 +1713,7 @@ def make_statistics(
                 shutil.move(str(file), target_optimizer / file.name)
 
         metadata = [
-            "script=stats.py (component helper-LTO separation + final whole-program source attribution)",
+            "script=stats.py (English reports; exact GEN/TEST audit pairing; producer coverage and glibc provenance)",
             f"instance={instance}",
             f"input={archive_path.name}",
             f"json_backend={'orjson' if orjson is not None else 'stdlib json'}",
@@ -1313,20 +1731,20 @@ def make_statistics(
         finally:
             temporary.unlink(missing_ok=True)
 
-    print(f"Hotovo za {time.monotonic()-started:.1f} s: {output_path}", flush=True)
+    print(f"Completed in {time.monotonic()-started:.1f} s: {output_path}", flush=True)
 
 
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--root", type=Path, default=Path.cwd(), help=r"pracovni adresar, typicky C:\Work\Alpha nebo C:\Work\Beta")
-    cli.add_argument("--instance", choices=("alpha", "beta"), help="default se vezme z nazvu adresare Alpha/Beta")
-    cli.add_argument("--input", type=Path, help="test build-log ZIP; default <instance>-test-build-logs.zip")
-    cli.add_argument("--output", type=Path, help="vystupni ZIP; default <root>/statistics.zip")
-    cli.add_argument("--jobs", type=int, default=min(7, os.cpu_count() or 1), help="paralelni moduly; max 7")
-    cli.add_argument("--progress", type=int, default=100, help="prubeh po N opt-record souborech")
+    cli.add_argument("--root", type=Path, default=Path.cwd(), help=r"working directory, typically C:\Work\Alpha or C:\Work\Beta")
+    cli.add_argument("--instance", choices=("alpha", "beta"), help="defaults to the Alpha/Beta directory name")
+    cli.add_argument("--input", type=Path, help="build-log ZIP; default alpha-test-build-logs.zip or beta-export-build-logs.zip (relative to --root unless absolute)")
+    cli.add_argument("--output", type=Path, help="output ZIP; default <root>/<instance>_pgo_statistics.zip")
+    cli.add_argument("--jobs", type=int, default=min(7, os.cpu_count() or 1), help="parallel modules; max 7")
+    cli.add_argument("--progress", type=int, default=100, help="progress every N opt-record files")
     cli.add_argument(
         "--require-lto", action="store_true",
-        help="vyzaduje vsechny ctyri archivy/souhrny zaverecneho Tor LTO (doporuceno pro nove Dockerfiles)",
+        help="require all four final Tor LTO archives/summaries (recommended for new Dockerfiles)",
     )
     cli.add_argument("--gen", type=Path, help="GEN build-log ZIP or Docker save TAR")
     cli.add_argument("--pgo", type=Path, help="Exact TEST GCDA input directory, ZIP or TAR")
@@ -1334,14 +1752,14 @@ def main() -> None:
     args = cli.parse_args()
 
     if sys.version_info < (3, 10):
-        cli.error("Je potreba CPython 3.10 nebo novejsi.")
+        cli.error("CPython 3.10 or later is required.")
     if args.jobs < 1 or args.progress < 1:
-        cli.error("--jobs a --progress musi byt kladna cisla.")
+        cli.error("--jobs and --progress must be positive integers.")
 
     root = args.root.expanduser().resolve()
     instance = args.instance or root.name.lower()
     if instance not in ("alpha", "beta"):
-        cli.error(r"Spust z C:\Work\Alpha nebo C:\Work\Beta, pripadne zadej --instance alpha|beta.")
+        cli.error(r"Run from C:\Work\Alpha or C:\Work\Beta, or specify --instance alpha|beta.")
 
     if args.input:
         archive_path = args.input.expanduser()
@@ -1372,6 +1790,6 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        raise SystemExit("Preruseno. Nedokonceny statistics.zip nebyl prepsan.")
+        raise SystemExit("Interrupted. The existing statistics ZIP was not overwritten.")
     except Exception as exc:
-        raise SystemExit(f"CHYBA: {exc}") from exc
+        raise SystemExit(f"ERROR: {exc}") from exc
