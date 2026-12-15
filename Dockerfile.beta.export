@@ -24,11 +24,11 @@ ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
 ARG GLIBC_COMMIT=f7a73b9521d07c22a72c262b3c7a55a5ad23245e
 ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=cb700d791f330cace9c333edd3f5a7ae7faced93
+ARG ZLIB_COMMIT=5fac6a74814312fbaffeeb0f3ac7ee87a30ed8cf
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=bf8a1aa32cb5daa9249833d6eba78610ae8a4782
+ARG ZSTD_COMMIT=2d3a46fece92b33e9f2ae111992fef5c49d9c51b
 ARG GPERFTOOLS_REF=master
 ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
 ARG PGO_MODE=use
@@ -3241,12 +3241,12 @@ ARG ZSTD_REF
 ARG ZSTD_COMMIT
 ARG GPERFTOOLS_REF
 ARG GPERFTOOLS_COMMIT
-ARG BUILD_VERSION=
+ARG BUILD_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
 ARG BUILD_REVISION=
 ARG BUILD_CREATED=
-ARG BUILD_LICENSES=
-ARG BUILD_OPENSSL_VERSION=
-ARG BUILD_GCC_VERSION=
+ARG BUILD_LICENSES="See /usr/share/licenses/tor-webtunnel/README.txt"
+ARG BUILD_OPENSSL_VERSION="See /build-logs/pgo-build-logs.zip: runtime-validation.log"
+ARG BUILD_GCC_VERSION="See /build-logs/pgo-build-logs.zip: tor-tests.log"
 
 LABEL org.opencontainers.image.title="WebTunnel Silvermont beta.export" \
       org.opencontainers.image.description="Optimized Tor WebTunnel bridge for Intel Silvermont (beta.export)" \

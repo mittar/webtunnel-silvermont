@@ -3237,12 +3237,12 @@ ARG ZLIB_REF
 ARG XZ_REF
 ARG ZSTD_REF
 ARG GPERFTOOLS_REF
-ARG BUILD_VERSION=
+ARG BUILD_VERSION="See /build-logs/build-logs.zip: runtime-validation.log"
 ARG BUILD_REVISION=
 ARG BUILD_CREATED=
-ARG BUILD_LICENSES=
-ARG BUILD_OPENSSL_VERSION=
-ARG BUILD_GCC_VERSION=
+ARG BUILD_LICENSES="See /usr/share/licenses/tor-webtunnel/README.txt"
+ARG BUILD_OPENSSL_VERSION="See /build-logs/build-logs.zip: runtime-validation.log"
+ARG BUILD_GCC_VERSION="See /build-logs/build-logs.zip: tor-tests.log"
 
 LABEL org.opencontainers.image.title="WebTunnel Silvermont beta.stable" \
       org.opencontainers.image.description="Optimized Tor WebTunnel bridge for Intel Silvermont (beta.stable)" \
