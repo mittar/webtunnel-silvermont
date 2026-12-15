@@ -218,3 +218,15 @@ Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
 The resulting `pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
 
 Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The public archive supplies Tor profiles only, not the library or Go profiles required for the full Alpha/Beta PGO workflow. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
+
+### Creating sanitized profile archives
+
+Use [sanitizepgo.py](scripts/sanitizepgo.py) to create a sanitized copy of a GCC 16.2 GCDA ZIP archive:
+
+```powershell
+py -3 scripts/sanitizepgo.py build-tor.zip build-tor-public.zip
+```
+
+The script supports Tor and any combination of supported library profiles. It preserves ARC execution counts, indirect-call profiles, function identifiers, checksums and existing summary counters. Other value profiles and first-execution ordering are cleared by default.
+
+The original archive remains unchanged. See [script documentation](scripts/README.md#sanitizepgopy) for supported components and options.
