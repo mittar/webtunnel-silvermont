@@ -98,11 +98,143 @@ The resulting `pgo/build-tor/` directory is ready for the Stable build.
 ## Build options
 
 - Full rebuild: use `--pull --no-cache`; cached rebuild: omit those two switches.
-- `TESTS=0`, `TOR_RUN_TESTS=1`: run the Tor suite while leaving the general optional test switch disabled.
-- `NO_MISMATCH=1`: allow the configured partial PGO behavior; review mismatch and test diagnostics before releasing.
-- `PGO_OPT_RECORD=0`: disable optional optimization record collection.
-- `TOR_DEBUG_SYMBOLS=0`: use the offline debug-symbol configuration in the supplied Dockerfiles.
 - `--load`: load the result into the local Docker image store. Tagging and saving do not publish an image.
+
+Pass build arguments using `--build-arg NAME=value`.
+Arguments that are not specified retain their Dockerfile defaults.
+
+### Test configuration
+
+The global `TESTS` argument controls all available optional test suites.
+Individual test arguments override the global setting.
+Use `1` to enable a suite or `0` to disable it.
+
+| Argument | Default | Description |
+|---|---|---|
+| `TESTS` | `0` | Global optional test switch |
+| `OPENSSL_RUN_TESTS` | Inherits `TESTS` | OpenSSL validation |
+| `GLIBC_RUN_TESTS` | Inherits `TESTS` | glibc test suite |
+| `TCMALLOC_RUN_TESTS` | Inherits `TESTS` | gperftools test suite |
+| `LIBEVENT_RUN_TESTS` | Inherits `TESTS` | Libevent test suite |
+| `ZLIB_RUN_TESTS` | Inherits `TESTS` | zlib-ng test suite |
+| `XZ_RUN_TESTS` | Inherits `TESTS` | XZ/liblzma test suite |
+| `ZSTD_RUN_TESTS` | Inherits `TESTS` | Zstd test suite |
+| `TOR_RUN_TESTS` | Inherits `TESTS` | Tor test suite |
+| `WEBTUNNEL_RUN_TESTS` | Inherits `TESTS` | WebTunnel Go tests |
+| `GLIBC_TEST_JOBS` | `14` | Parallel glibc test jobs |
+| `GLIBC_TIMEOUTFACTOR` | `5` | glibc test timeout multiplier |
+| `TOR_TEST_JOBS` | `14` | Parallel Tor test jobs in profile-use builds |
+
+The upstream OpenSSL test suite is unavailable because the build uses `no-apps`.
+In Stable, `OPENSSL_RUN_TESTS=1` enables the separate Tor API audit.
+In Alpha and Beta full PGO variants, it enables strict auto-variable initialization compiler diagnostics rather than the upstream OpenSSL test suite.
+
+Test failures are recorded in the exported build logs and do not necessarily abort the build.
+The Stable OpenSSL API audit remains fatal on failure.
+Review the test summary before releasing an image.
+
+#### Test configuration examples
+
+Enable all available optional tests:
+
+```powershell
+--build-arg TESTS=1
+```
+
+Disable all optional tests:
+
+```powershell
+--build-arg TESTS=0
+```
+
+Run only the Tor test suite:
+
+```powershell
+--build-arg TESTS=0 `
+--build-arg TOR_RUN_TESTS=1
+```
+
+Enable all available tests except glibc and Zstd:
+
+```powershell
+--build-arg TESTS=1 `
+--build-arg GLIBC_RUN_TESTS=0 `
+--build-arg ZSTD_RUN_TESTS=0
+```
+
+Adjust test parallelism and timeouts:
+
+```powershell
+--build-arg GLIBC_TEST_JOBS=8 `
+--build-arg GLIBC_TIMEOUTFACTOR=10 `
+--build-arg TOR_TEST_JOBS=8
+```
+
+### PGO and diagnostic configuration
+
+| Argument | Default | Availability | Description |
+|---|---|---|---|
+| `PGO_MODE` | `generate` / `use` | Alpha/Beta | PGO mode selected by the Dockerfile variant |
+| `PGO_GCOV_NOTES` | `0` | GEN | `1` exports matching GCC `.gcno` notes |
+| `PGO_OPT_RECORD` | `0` | Profile-use builds | `1` enables optimization record collection |
+| `NO_MISMATCH` | `0` | Profile-use builds | `0` keeps coverage mismatches fatal; `1` downgrades them to warnings |
+| `PGO_EXPECTED_PROFILE_COUNT` | `0` | Profile-use builds | Expected Tor GCDA count; `0` selects automatic count mode |
+| `PGO_MIN_PROFILE_COUNT` | `100` | Profile-use builds | Minimum accepted Tor profile count |
+| `PGO_SINGLE_THREAD` | `0` | All variants | `1` selects single-threaded Tor compilation for diagnostics |
+| `TOR_DEBUG_SYMBOLS` | `0` | All variants | Selects the Tor debug-symbol configuration |
+| `INTEGRATED_STACK_REV` | `2` | All variants | Internal integrated-stack revision argument |
+
+Keep `PGO_MODE` at the default selected by the Dockerfile.
+GEN and profile-use Dockerfiles have different build workflows and input requirements.
+Stable uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
+
+`NO_MISMATCH=1` does not repair incompatible profiles.
+Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
+
+For the supplied public Stable archive, use `PGO_EXPECTED_PROFILE_COUNT=376`.
+
+#### Tor debug-symbol configuration
+
+| Value | Configuration |
+|---|---|
+| `TOR_DEBUG_SYMBOLS=0` | Offline `tor.debug`, runtime `addr2line` support, no `-rdynamic` |
+| `TOR_DEBUG_SYMBOLS=1` | Upstream `-rdynamic`, without the separate offline debug-symbol package |
+
+### Source revision arguments
+
+Source references can be overridden at build time.
+Defaults depend on the Dockerfile variant.
+
+| Argument | Alpha/Beta full PGO | Stable |
+|---|---|---|
+| `OPENSSL_REF` | `master` | `openssl-4.1.1` |
+| `LIBEVENT_REF` | `master` | `release-2.1.13-stable` |
+| `GLIBC_REF` | `master` | `release/2.44/master` |
+| `ZLIB_REF` | `develop` | `2.3.x` |
+| `XZ_REF` | `master` | `v5.8` |
+| `ZSTD_REF` | `dev` | `release` |
+| `GPERFTOOLS_REF` | `master` | `gperftools-2-19-stable` |
+| `TOR_REF` | Alpha: `main`; Beta: `maint-0.4.9` | `maint-0.4.9` |
+| `WEBTUNNEL_COMMIT` | Alpha: `main`; Beta: `v0.0.7` | `v0.0.7` |
+
+The following arguments select source revisions where supported:
+
+| Argument | Availability |
+|---|---|
+| `OPENSSL_COMMIT` | All variants |
+| `LIBEVENT_COMMIT` | All variants |
+| `GLIBC_COMMIT` | All variants |
+| `TOR_COMMIT` | All variants |
+| `ZLIB_COMMIT` | Alpha/Beta full PGO |
+| `XZ_COMMIT` | Alpha/Beta full PGO |
+| `ZSTD_COMMIT` | Alpha/Beta full PGO |
+| `GPERFTOOLS_COMMIT` | Alpha/Beta full PGO |
+
+See the selected Dockerfile for current default commit identifiers.
+When overriding source revisions, keep the corresponding reference and commit arguments consistent.
+Changing source revisions may require collecting new compatible PGO profiles.
+
+Additional metadata arguments are documented in the following OCI image metadata section.
 
 ## OCI image metadata
 
