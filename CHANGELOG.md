@@ -22,6 +22,7 @@ The 2026-12-14 normalization and GCC revision comparisons describe validated dev
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-15 | COMMON / DOCS | implemented | Adopted the MIT License for original project files, with copyright attributed to mittarovo. Third-party component licenses remain unchanged. |
 | 2026-12-15 | PGO | implemented | Published `merge.ps1`, `normpgo.py` and `stats.py` with usage and safety documentation. |
 | 2026-12-15 | PGO | implemented | Configurable `-WorkDir` for merging and `--targetdir` for standalone normalization, preserving existing defaults. |
 | 2026-12-15 | PGO / GCC | verified | Upstream confirmation of [GCC Bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517) concerning 32-bit serialization of `sum_max`; no fix claimed. |
