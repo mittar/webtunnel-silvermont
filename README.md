@@ -69,7 +69,7 @@ All five Dockerfile variants define OCI image labels in the final runtime stage.
 docker image inspect mittarovo/webtunnel-bridge:silvermont --format '{{json .Config.Labels}}' | ConvertFrom-Json
 ```
 
-See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and post-build label updates using [Set-WebTunnelImageLabels.ps1](scripts/Set-WebTunnelImageLabels.ps1). Labels do not change the compiled binaries.
+See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and post-build label updates using [setlabels.ps1](scripts/setlabels.ps1). Labels do not change the compiled binaries.
 
 ## Build and PGO helper scripts
 
@@ -79,7 +79,7 @@ See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and 
 | [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization, with Synology defaults and optional `--targetdir` |
 | [sanitizepgo.py](scripts/sanitizepgo.py) | GCC 16.2 GCDA archive sanitization for Tor and supported libraries |
 | [stats.py](scripts/stats.py) | PGO, GCNO/GCDA and LTO/IPA analysis |
-| [Set-WebTunnelImageLabels.ps1](scripts/Set-WebTunnelImageLabels.ps1) | Verified post-build image metadata updates without changing RootFS layers |
+| [setlabels.ps1](scripts/setlabels.ps1) | Verified post-build image metadata updates without changing RootFS layers |
 
 See [script documentation](scripts/README.md) for requirements, examples and safety precautions.
 

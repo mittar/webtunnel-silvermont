@@ -254,7 +254,7 @@ Pass these with `--build-arg NAME=value` when the values are known. By default, 
 
 ### Post-build metadata updates
 
-Use [Set-WebTunnelImageLabels.ps1](scripts/Set-WebTunnelImageLabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts the actual Tor, OpenSSL and GCC versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
+Use [setlabels.ps1](scripts/setlabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts the actual Tor, OpenSSL and GCC versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
 
 The script updates seven selected labels on the local image and verifies that its RootFS layers remain unchanged. Other labels are inherited from the original image. The image ID may change because its configuration metadata changes.
 
@@ -310,7 +310,7 @@ docker buildx build `
 
 ```powershell
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:export -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-export-build-logs.zip'
-.\scripts\Set-WebTunnelImageLabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
+.\scripts\setlabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
 docker tag alpha:export mittarovo/webtunnel-alpha:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-alpha:silvermont --version
 docker save mittarovo/webtunnel-alpha:silvermont -o alpha_export.tar
@@ -359,7 +359,7 @@ docker buildx build `
 
 ```powershell
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:export -c 'cp /build-logs/pgo-build-logs.zip /out/beta-export-build-logs.zip'
-.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
+.\scripts\setlabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
 docker tag beta:export mittarovo/webtunnel-beta:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-beta:silvermont --version
 docker save mittarovo/webtunnel-beta:silvermont -o beta_export.tar
@@ -410,7 +410,7 @@ docker buildx build `
 
 ```powershell
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
-.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
+.\scripts\setlabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
 docker tag beta:stable mittarovo/webtunnel-bridge:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:silvermont --version
 docker save mittarovo/webtunnel-bridge:silvermont -o beta_stable.tar

@@ -88,16 +88,16 @@ The script verifies the sanitized GCDA structure and preserved counters before w
 
 Sanitization does not merge or normalize profiles.
 
-## Set-WebTunnelImageLabels.ps1
+## setlabels.ps1
 
 Requires Windows PowerShell 5.1+ and Docker with Linux containers and Buildx. The target image must already exist in the local Docker image store.
 
 Run from the repository root after exporting the corresponding build-log ZIP:
 
 ```powershell
-.\scripts\Set-WebTunnelImageLabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
-.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
-.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
+.\scripts\setlabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
+.\scripts\setlabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
+.\scripts\setlabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
 ```
 
 The script reads `tor-tests.log`, `runtime-validation.log` and `tor-source.log` from the supplied ZIP archive.
