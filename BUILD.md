@@ -2,6 +2,85 @@
 
 The commands below reproduce the supplied Windows PowerShell build workflow. Run them from the appropriate build context with Docker and Buildx available. Use a separate context or switch the profile inputs when changing between Alpha and Beta; do not accidentally reuse the other channel's profile.
 
+## Quick start — Stable from a fresh clone
+
+The Stable variant can be built using the public Tor PGO profiles included in this repository. No additional library profiles, Go PGO profiles or private production data are required.
+
+### Prerequisites
+
+- Git.
+- Windows PowerShell.
+- Docker with Linux containers and Buildx.
+- Internet access to download base images, build dependencies and source code.
+
+### 1. Clone the repository
+
+```powershell
+git clone https://github.com/mittar/webtunnel-silvermont.git
+cd webtunnel-silvermont
+git status
+```
+
+### 2. Verify the build environment
+
+```powershell
+git --version
+docker --version
+docker buildx version
+docker info
+docker buildx inspect --bootstrap
+```
+
+### 3. Prepare the public PGO profiles
+
+```powershell
+Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
+
+$profiles = Get-ChildItem .\pgo\build-tor -Filter *.gcda -Recurse
+$profiles.Count
+```
+
+Expected profile count: `376`.
+
+### 4. Build and test the Stable image
+
+Perform a full rebuild with testing enabled and strict PGO compatibility checks:
+
+```powershell
+docker buildx build `
+  --pull `
+  --no-cache `
+  --network=host `
+  --target runtime `
+  --load `
+  --provenance=false `
+  --build-arg TESTS=1 `
+  --build-arg TOR_RUN_TESTS=0 `
+  --build-arg PGO_OPT_RECORD=0 `
+  --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
+  --build-arg NO_MISMATCH=0 `
+  --build-arg TOR_DEBUG_SYMBOLS=0 `
+  -t beta:stable `
+  -f Dockerfile.beta.stable .
+```
+
+### 5. Verify the resulting image
+
+```powershell
+docker image inspect beta:stable
+docker run --rm --entrypoint /usr/bin/tor beta:stable --version
+```
+
+### 6. Export and review build diagnostics
+
+```powershell
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
+```
+
+Review the exported build logs for test results and PGO compatibility diagnostics.
+
+The resulting `beta:stable` image is available locally. Follow the [Stable](#stable) section for tagging and exporting the image.
+
 ## Required local inputs
 
 | Dockerfile | Build context inputs |
