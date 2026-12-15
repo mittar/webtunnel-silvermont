@@ -22,7 +22,7 @@ ARG OPENSSL_COMMIT=f415f710da905cf60c35588fbbdef647dbef07c5
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=99fe2488cf890734b900bc825183f80e59c62fa8
+ARG GLIBC_COMMIT=561f5d80ac95c0db4e4668692ea4af9725d790e2
 ARG ZLIB_REF=develop
 ARG ZLIB_COMMIT=5fac6a74814312fbaffeeb0f3ac7ee87a30ed8cf
 ARG XZ_REF=master
@@ -1574,7 +1574,7 @@ ENV TERM=xterm
 # are explicit under -O2, plus profile-guided call-chain layout.
 # Keep code-generation flags aligned with dockerfile.gen; no explicit -flto-partition is used.
 ENV BASE_CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
-ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -static-libgcc -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
+ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
 
 # Force Tor's configure checks and build to use the custom Libevent and
 # OpenSSL. Explicit configure paths plus final linkage checks prevent an
@@ -2294,19 +2294,15 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         make install; \
         echo; \
         echo "------------------------------------------------------------"; \
-        echo "PATCH FINAL TOR ELF TO CUSTOM GLIBC 2.44"; \
+        echo "VERIFY FINAL TOR ELF CUSTOM GLIBC LINKAGE"; \
         echo "------------------------------------------------------------"; \
-        PRE_INTERP="$(readelf -l /usr/local/bin/tor | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"; \
-        echo "Interpreter before patch: ${PRE_INTERP}"; \
+        TOR_INTERP="$(readelf -l /usr/local/bin/tor | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"; \
+        echo "Tor ELF interpreter: ${TOR_INTERP}"; \
         test -x "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
-        patchelf \
-            --force-rpath \
-            --set-interpreter "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" \
-            --set-rpath "${GLIBC_PREFIX}/lib:/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu" \
-            /usr/local/bin/tor; \
-        POST_INTERP="$(readelf -l /usr/local/bin/tor | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')"; \
-        echo "Interpreter after patch : ${POST_INTERP}"; \
-        test "${POST_INTERP}" = "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
+        test "${TOR_INTERP}" = "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
+        TOR_RPATH="$(readelf -d /usr/local/bin/tor | sed -n 's/.*(RPATH).*\[\(.*\)\]/\1/p')"; \
+        echo "Tor ELF RPATH: ${TOR_RPATH}"; \
+        test "${TOR_RPATH}" = "${GLIBC_PREFIX}/lib:/usr/lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu"; \
         echo; \
         mkdir -p /tor-debug-export /tor-debug-runtime/usr/bin; \
         case "${TOR_DEBUG_SYMBOLS}" in 0|1) ;; *) echo "ERROR: TOR_DEBUG_SYMBOLS must be 0 or 1" >&2; exit 2 ;; esac; \

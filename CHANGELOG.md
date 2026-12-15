@@ -2,7 +2,7 @@
 
 History of custom, performance-optimized WebTunnel/Tor Docker images targeting Intel Silvermont.
 
-**Last updated:** 2026-12-15. Historical entries date back to September 2026. Dates refer to recorded build changes, validation results, or development experiments, not necessarily publication dates on Docker Hub. A successful build or validation does not imply a public release. Historical measurements are retained with their original limitations.
+**Last updated:** 2026-12-16. Historical entries date back to September 2026. Dates refer to recorded build changes, validation results, or development experiments, not necessarily publication dates on Docker Hub. A successful build or validation does not imply a public release. Historical measurements are retained with their original limitations.
 
 ## Docker images and release channels
 
@@ -22,6 +22,7 @@ The 2026-12-14 normalization and GCC revision comparisons describe validated dev
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-16 | ALPHA / BETA / STABLE / BUILD | implemented | Aligned final Tor linking with GEN by selecting custom glibc libraries and loader at link time. Replaced post-link `patchelf` rewriting with strict ELF interpreter and RPATH validation. GEN variants remain unchanged. |
 | 2026-12-15 | COMMON / BUILD / AUDIT | implemented | Added report-only compiler/linker audits to all five Dockerfile variants: verbose build evidence, zlib-ng and Zstd compilation databases, compiler flag findings, final Tor link map and trace, static archive provenance, and separate link-time/runtime glibc evidence. GEN uses `PGO_GCOV_NOTES=1`; profile-use builds use `PGO_OPT_RECORD=1`. |
 | 2026-12-15 | ALPHA / BETA / BUILD | implemented | Updated OpenSSL (`f415f710da90`), glibc (`99fe2488cf89`) and Zstd (`3df9f4d4bea2`) pinned commits in the four full-PGO Dockerfiles. Stable source references and Tor commits are unchanged by this update. Recheck profile compatibility after changing source revisions. |
 | 2026-12-15 | PGO / AUDIT / TOOLS | implemented | Updated `scripts/stats.py` to preserve GEN/TEST audit evidence, compare selected flags with exact pairing and coverage reports, and distinguish static library and glibc link/runtime provenance. Generated reports are in English; Beta defaults to `beta-export-build-logs.zip`, while Alpha retains `alpha-test-build-logs.zip`. Older logs without audit remain supported. |
