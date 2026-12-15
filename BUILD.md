@@ -231,6 +231,7 @@ The following arguments select source revisions where supported:
 | `GPERFTOOLS_COMMIT` | Alpha/Beta full PGO |
 
 See the selected Dockerfile for current default commit identifiers.
+For Tor, `TOR_REF` selects the source branch, while `TOR_COMMIT` pins the exact checked-out commit. Stable does not automatically follow the branch HEAD.
 When overriding source revisions, keep the corresponding reference and commit arguments consistent.
 Changing source revisions may require collecting new compatible PGO profiles.
 
@@ -245,11 +246,19 @@ The runtime stage includes OCI labels and project-specific `io.github.mittar.*` 
 | `BUILD_VERSION` | Tor version (also OCI image version) |
 | `BUILD_REVISION` | Project repository commit |
 | `BUILD_CREATED` | Image creation timestamp (RFC 3339) |
-| `BUILD_LICENSES` | Verified license identifiers |
+| `BUILD_LICENSES` | License metadata; defaults to a reference to the bundled license documentation |
 | `BUILD_OPENSSL_VERSION` | Actual OpenSSL version |
 | `BUILD_GCC_VERSION` | Actual GCC version |
 
-Pass these with `--build-arg NAME=value` when the values are known. They are not automatically extracted from compiled binaries and remain empty if omitted. Source references are build configuration metadata, not proof of the exact resolved revision of a moving branch.
+Pass these with `--build-arg NAME=value` when the values are known. By default, version labels refer to the embedded build logs, and the license label refers to `/usr/share/licenses/tor-webtunnel/README.txt`. `BUILD_REVISION` and `BUILD_CREATED` remain empty if omitted. Source references are build configuration metadata, not proof of the exact resolved revision of a moving branch.
+
+### Post-build metadata updates
+
+Use [Set-WebTunnelImageLabels.ps1](scripts/Set-WebTunnelImageLabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts the actual Tor, OpenSSL and GCC versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
+
+The script updates seven selected labels on the local image and verifies that its RootFS layers remain unchanged. Other labels are inherited from the original image. The image ID may change because its configuration metadata changes.
+
+Run the following release workflows from the repository root. Stop the release workflow if the metadata update fails.
 
 Inspect the resulting image:
 
@@ -257,7 +266,7 @@ Inspect the resulting image:
 docker image inspect beta:stable --format '{{json .Config.Labels}}' | ConvertFrom-Json
 ```
 
-See [PGO helper scripts](scripts/README.md) for profile preparation and analysis.
+See [helper scripts](scripts/README.md) for metadata updates, profile preparation and analysis.
 
 ## Alpha
 
@@ -276,7 +285,7 @@ docker buildx build `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg TOR_DEBUG_SYMBOLS=0 `
-  -t alpha:test `
+  -t alpha:export `
   -f Dockerfile.alpha.test .
 ```
 
@@ -293,18 +302,19 @@ docker buildx build `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg TOR_DEBUG_SYMBOLS=0 `
-  -t alpha:test `
+  -t alpha:export `
   -f Dockerfile.alpha.test .
 ```
 
 ### Tag, validate and export
 
 ```powershell
-docker tag alpha:test mittarovo/webtunnel-alpha:silvermont
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:export -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-export-build-logs.zip'
+.\scripts\Set-WebTunnelImageLabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
+docker tag alpha:export mittarovo/webtunnel-alpha:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-alpha:silvermont --version
 docker save mittarovo/webtunnel-alpha:silvermont -o alpha_export.tar
-docker run --rm --entrypoint sh alpha:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" mittarovo/webtunnel-alpha:silvermont -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-export-build-logs.zip'
+docker run --rm --entrypoint sh alpha:export -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
 ## Beta export
@@ -348,11 +358,12 @@ docker buildx build `
 ### Tag, validate and export
 
 ```powershell
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:export -c 'cp /build-logs/pgo-build-logs.zip /out/beta-export-build-logs.zip'
+.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
 docker tag beta:export mittarovo/webtunnel-beta:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-beta:silvermont --version
 docker save mittarovo/webtunnel-beta:silvermont -o beta_export.tar
 docker run --rm --entrypoint sh beta:export -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" mittarovo/webtunnel-beta:silvermont -c 'cp /build-logs/pgo-build-logs.zip /out/beta-export-build-logs.zip'
 ```
 
 ## Stable
@@ -398,11 +409,12 @@ docker buildx build `
 ### Tag, validate and export
 
 ```powershell
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
+.\scripts\Set-WebTunnelImageLabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
 docker tag beta:stable mittarovo/webtunnel-bridge:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:silvermont --version
 docker save mittarovo/webtunnel-bridge:silvermont -o beta_stable.tar
 docker run --rm --entrypoint sh beta:stable -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" mittarovo/webtunnel-bridge:silvermont -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
 ```
 
 ## Release validation
