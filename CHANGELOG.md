@@ -2,7 +2,7 @@
 
 History of custom, performance-optimized WebTunnel/Tor Docker images targeting Intel Silvermont.
 
-**Last updated:** 2026-12-14. Historical entries date back to September 2026. Dates refer to recorded build changes, validation results, or development experiments, not necessarily publication dates on Docker Hub. A successful build or validation does not imply a public release. Historical measurements are retained with their original limitations.
+**Last updated:** 2026-12-15. Historical entries date back to September 2026. Dates refer to recorded build changes, validation results, or development experiments, not necessarily publication dates on Docker Hub. A successful build or validation does not imply a public release. Historical measurements are retained with their original limitations.
 
 ## Docker images and release channels
 
@@ -22,6 +22,12 @@ The 2026-12-14 normalization and GCC revision comparisons describe validated dev
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-15 | PGO | implemented | Published `merge.ps1`, `normpgo.py` and `stats.py` with usage and safety documentation. |
+| 2026-12-15 | PGO | implemented | Configurable `-WorkDir` for merging and `--targetdir` for standalone normalization, preserving existing defaults. |
+| 2026-12-15 | PGO / GCC | verified | Upstream confirmation of [GCC Bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517) concerning 32-bit serialization of `sum_max`; no fix claimed. |
+| 2026-12-15 | COMMON / BUILD | implemented | OCI image metadata in all five published Dockerfile variants, including source references, CPU target, PGO/LTO configuration and optional build metadata. |
+| 2026-12-15 | STABLE / BUILD | verified | OCI labels inspected successfully after a cached build without recompiling the build stages. |
+| 2026-12-15 | DOCS | implemented | Updated README.md, PGO.md and BUILD.md for published helper scripts and OCI metadata. |
 | 2026-12-14 | PGO | verified | Analysis of original and independently normalized Alpha and Beta PGO profiles, without merging the two profiles. |
 | 2026-12-14 | PGO | implemented | `normpgo.py`: reconstruction of a lower bound for the overflowed `sum_max`, normalization to `runs=1`, preservation of nonzero ARC counters at a minimum of 1. Exact reconstruction of the historical sum of maxima is not guaranteed. |
 | 2026-12-14 | PGO | verified | Normalized `sum_max` maxima: Alpha 2,021,210,164 (47.06% of UINT32_MAX), Beta 3,177,362,537 (73.98%). No saturation was reported; ARC counters are 64-bit. |
@@ -118,9 +124,9 @@ The following improvements were recorded during development, but their exact dat
 - PGO: function ident, CFG/line checksum, ARC overlap checks and fallback for incompatible profiles; separate library profiles, followed by Tor-only PGO in STABLE.
 - Runtime: removal of unnecessary `/tmp` tmpfs, minimization of runtime dependencies.
 
-## Known limitations and ongoing development (2026-12-14)
+## Known limitations and ongoing development (2026-12-15)
 
 - The GCC 16.2.0-6 and -8 builds have matching ELF section sizes and function symbol addresses; byte-for-byte `.text` identity remains unverified.
 - Runtime performance of STABLE before and after PGO normalization has not been benchmarked on Silvermont; ELF size is not a performance measurement.
-- The GCC 32-bit `sum_max` serialization limitation remains subject to upstream changes; reconstruction of the original sum of maxima is not guaranteed to be exact.
+- The GCC 32-bit `sum_max` serialization limitation is tracked in [GCC Bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517) and remains subject to upstream changes; reconstruction of the original sum of maxima is not guaranteed to be exact.
 - Profile compatibility must be checked after source changes; genuine CFG mismatches must not be masked.
