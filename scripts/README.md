@@ -1,0 +1,48 @@
+# PGO helper scripts
+
+Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Do not publish collected profiles, backups or diagnostic archives.
+
+## merge.ps1
+
+Requires Windows PowerShell 5.1+, Docker with Linux containers, and network access to Debian repositories. Uses `debian:sid-slim`, GCC 16.2 and Python 3 inside the container. Supports little-endian GCC 16.2 GCDA files only.
+
+```powershell
+.\merge.ps1 -Target Alpha -Ratio '0.5:0.5'
+.\merge.ps1 -Target Beta -Ratio '0.5:0.5'
+.\merge.ps1 -Target Alpha -Ratio '0.5:0.5' -WorkDir 'C:\Work'
+```
+
+The default workspace is `C:\Work`. The first and third commands are equivalent. A custom workspace must already exist and contain `Alpha\pgo` and `Beta\pgo`. Output is written to `PGO-Merged\Alpha` or `PGO-Merged\Beta` under that workspace. Input profiles remain unchanged.
+
+The ratio is always Alpha:Beta (default `1:1`). Compatible library profiles are averaged per run; unmatched functions retain target data. Tor profiles are normalized independently, never merged across instances. Output profiles use `runs=1`. This is a custom approximation; validate the result with a real profile-use build.
+
+## normpgo.py
+
+Supports Linux, including Synology DSM and the Compose examples in this repository. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Run from `/volume1/docker/alpha` or `/volume1/docker/beta`, with the GEN container stopped.
+
+```sh
+python3 normpgo.py --test
+python3 normpgo.py
+```
+
+The first command is a dry run. The second modifies local GCDA files, normalizes counts to one run without merging, and creates a backup beside the script. Supports GCC 16.2 GCDA only. Recovery of wrapped `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)).
+
+To override automatic Synology path detection, specify the PGO directory directly. The directory must contain the same `build-*` module layout as the GEN profiles. Relative and absolute paths are supported.
+
+```sh
+python3 normpgo.py --targetdir /mnt/pgo --test
+python3 normpgo.py --targetdir /mnt/pgo
+```
+
+With `--targetdir`, the current directory need not be named `alpha` or `beta`. Backups remain beside the script. Without this option, the original Synology defaults are unchanged.
+
+## stats.py
+
+Requires Python 3.10+; `orjson` is optional. Run from the Alpha or Beta workspace containing the TEST build-log ZIP, GEN build-log ZIP (or GEN image TAR), and exact PGO input used for TEST.
+
+```powershell
+py -3 stats.py --require-lto
+py -3 stats.py --root 'C:\Work\Alpha' --require-lto
+```
+
+Use `--gen` and `--pgo` to specify alternative input paths. The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics, GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. Some report labels are in Czech. Use `--help` for all options.
