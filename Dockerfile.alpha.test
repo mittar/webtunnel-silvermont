@@ -96,7 +96,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN --mount=type=cache,id=tor-build-apt-archives,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=tor-build-apt-lists,target=/var/lib/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update && \
+    apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         autoconf automake autopoint binutils bison build-essential \
         ca-certificates cmake curl file g++-16 gawk gcc-16 gettext git \
@@ -2726,7 +2726,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     set -euo pipefail; \
-    apt-get update; \
+    apt-get update --error-on=any; \
     DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         bash \
@@ -2950,7 +2950,7 @@ COPY --from=builder /build-logs/ /build-logs/
 # available in runtime only in offline symbolization mode (TOR_DEBUG_SYMBOLS=0).
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && \
+    apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         binutils \
         zip \

@@ -70,7 +70,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN --mount=type=cache,id=tor-build-apt-archives,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=tor-build-apt-lists,target=/var/lib/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update && \
+    apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         autoconf automake autopoint binutils bison build-essential \
         ca-certificates cmake curl file g++-16 gawk gcc-16 gettext git \
@@ -2360,7 +2360,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && \
+    apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y && \
     apt-get install -y --no-install-recommends \
         bash \
@@ -2602,7 +2602,7 @@ COPY --from=builder /build-metadata/ /build-logs/
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends binutils && \
+    apt-get update --error-on=any && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends binutils && \
     rm -rf /var/lib/apt/lists/*
 
 RUN set -euo pipefail; \
@@ -2817,7 +2817,7 @@ RUN LOG="/build-logs/runtime-validation.log"; \
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && \
+    apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zip && \
     rm -rf /var/lib/apt/lists/*
 
