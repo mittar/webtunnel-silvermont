@@ -1,6 +1,6 @@
 # WebTunnel Silvermont
 
-Performance-optimized Tor WebTunnel Docker images for Intel Silvermont, featuring GCC PGO/LTO, custom-built libraries, security hardening, and Alpha, Beta and Stable release channels.
+Performance-optimized Tor WebTunnel Docker images specifically targeting Intel Silvermont processors with AES-NI and PCLMULQDQ support, featuring GCC PGO/LTO, custom-built libraries, security hardening, and Alpha, Beta and Stable release channels.
 
 ## Release channels
 
@@ -38,7 +38,8 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 
 ## Build and optimization
 
-- Intel Silvermont-oriented x86-64 compilation.
+- Intel Silvermont-specific x86-64 compilation (`-march=silvermont -mtune=silvermont`).
+- Hardware-accelerated cryptography using AES-NI and PCLMULQDQ for AES and AES-GCM workloads.
 - GCC profile-guided optimization (PGO) and link-time optimization (LTO).
 - Custom builds of OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd, gperftools/TCMalloc and glibc.
 - Separate instrumented Alpha and Beta builds for generating profiles.
