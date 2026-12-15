@@ -1,6 +1,6 @@
 # PGO helper scripts
 
-Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Do not publish collected profiles, backups or diagnostic archives.
+Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Keep original collected profiles, backups and diagnostic archives private. Use sanitized profile archives for public distribution.
 
 ## merge.ps1
 
@@ -46,3 +46,44 @@ py -3 stats.py --root 'C:\Work\Alpha' --require-lto
 ```
 
 Use `--gen` and `--pgo` to specify alternative input paths. The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics, GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. Some report labels are in Czech. Use `--help` for all options.
+
+## sanitizepgo.py
+
+Requires Python 3.7+ and uses only the Python standard library. Supports little-endian GCC 16.2 GCDA files stored in ZIP archives.
+
+```powershell
+py -3 sanitizepgo.py build-tor.zip build-tor-public.zip
+py -3 sanitizepgo.py pgo.zip pgo-public.zip
+```
+
+Supported component directories:
+
+- `build-openssl`
+- `build-libevent`
+- `build-zlib`
+- `build-xz`
+- `build-zstd`
+- `build-tcmalloc`
+- `build-tor`
+
+Any combination of these components is supported. Missing components are allowed.
+
+The script preserves:
+
+- ARC execution counts.
+- Indirect-call target identifiers and execution counts.
+- Function identifiers and checksums.
+- Existing run counts and summary counters.
+- GCDA function and counter structure.
+
+Other value profiles and first-execution ordering are cleared by default. Obsolete bytes after the logical GCDA end marker are removed, and ZIP entry timestamps are reset to 1980-01-01.
+
+To retain function first-execution ordering, use:
+
+```powershell
+py -3 sanitizepgo.py pgo.zip pgo-public.zip --keep-time
+```
+
+The script verifies the sanitized GCDA structure and preserved counters before writing the output archive. The input archive remains unchanged, and an existing output archive is not overwritten.
+
+Sanitization does not merge or normalize profiles.
