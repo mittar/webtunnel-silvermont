@@ -68,4 +68,8 @@ See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments. Lab
 
 See [script documentation](scripts/README.md) for requirements, examples and safety precautions.
 
-This is an independently maintained build project, not an official Tor Project distribution. Third-party components retain their respective licenses; licensing of the project's own files has not yet been selected.
+This is an independently maintained build project, not an official Tor Project distribution. 
+
+## License
+
+The project's original Dockerfiles, scripts, configuration examples and documentation are licensed under the [MIT License](LICENSE). Third-party components retain their respective licenses.
