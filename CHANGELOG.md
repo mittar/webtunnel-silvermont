@@ -22,6 +22,7 @@ The 2026-12-14 normalization and GCC revision comparisons describe validated dev
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-15 | COMMON / BUILD / METADATA | implemented | Added `scripts/Set-WebTunnelImageLabels.ps1` for verified post-build Tor, OpenSSL and GCC metadata updates. Updated all five published Dockerfiles with default references to embedded build logs and bundled license documentation. Documented metadata updates before release tagging and export. |
 | 2026-12-15 | STABLE / DOCS | implemented | Added a complete fresh-clone build guide for Stable, including environment checks, public PGO profile extraction, profile count verification, full rebuild with testing enabled and strict PGO compatibility checks, image validation and build-log export. |
 | 2026-12-15 | PGO | implemented | Published `scripts/sanitizepgo.py` for GCC 16.2 GCDA archive sanitization, supporting Tor and any combination of supported library profiles. Preserves ARC and indirect-call profiles, function identifiers, checksums and summary counters while clearing other value profiles and first-execution ordering by default. Original archives remain unchanged. |
 | 2026-12-15 | STABLE / PGO | implemented | Added public `pgo/build-tor.zip` with 376 sanitized Tor GCDA files; retained ARC and indirect-call profiles and cleared other value profiles and first-execution ordering. Original production profiles remain private. |
