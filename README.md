@@ -46,7 +46,17 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 
 See [PGO.md](PGO.md) for profile generation, collection, merging and analytical builds, [BUILD.md](BUILD.md) for the release build, validation and export workflow, and [CHANGELOG.md](CHANGELOG.md) for the technical development history.
 
-The final PGO builds require compatible locally supplied profile data. Production profile data, image archives and generated logs are not included in this repository. A fresh clone alone is therefore not sufficient to reproduce the published PGO images.
+### Public Tor PGO profiles
+
+[pgo/build-tor.zip](pgo/build-tor.zip) provides 376 sanitized GCC 16.2 Tor profiles derived from the Beta production workload, intended primarily for `Dockerfile.beta.stable`.
+
+```powershell
+Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
+```
+
+Extract into a clean profile directory before building. ARC and indirect-call profiles are retained; other value profiles and first-execution ordering are cleared to reduce disclosure of runtime operand values. Aggregate workload characteristics remain visible. See [PGO.md](PGO.md#10-public-sanitized-tor-profiles) for details and compatibility requirements.
+
+Original production profiles, library and Go profiles, image archives and generated logs are not included. Alpha/Beta full PGO builds still require compatible locally supplied profile data. The public archive does not guarantee byte-identical reproduction of published images.
 
 ## OCI image metadata
 
