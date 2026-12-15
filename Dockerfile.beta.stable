@@ -3225,6 +3225,57 @@ COPY --from=log-packager \
 
 FROM scratch AS runtime
 
+# OCI image metadata (runtime only).
+# Source refs are build inputs, not resolved version strings.
+ARG TOR_REF=maint-0.4.9
+ARG TOR_COMMIT=f4b87fa3a9c74c3e3aacc0dec8aae4be35445130
+ARG WEBTUNNEL_COMMIT=v0.0.7
+ARG OPENSSL_REF
+ARG LIBEVENT_REF
+ARG GLIBC_REF
+ARG ZLIB_REF
+ARG XZ_REF
+ARG ZSTD_REF
+ARG GPERFTOOLS_REF
+ARG BUILD_VERSION=
+ARG BUILD_REVISION=
+ARG BUILD_CREATED=
+ARG BUILD_LICENSES=
+ARG BUILD_OPENSSL_VERSION=
+ARG BUILD_GCC_VERSION=
+
+LABEL org.opencontainers.image.title="WebTunnel Silvermont beta.stable" \
+      org.opencontainers.image.description="Optimized Tor WebTunnel bridge for Intel Silvermont (beta.stable)" \
+      org.opencontainers.image.source="https://github.com/mittar/webtunnel-silvermont" \
+      org.opencontainers.image.url="https://github.com/mittar/webtunnel-silvermont" \
+      org.opencontainers.image.documentation="https://github.com/mittar/webtunnel-silvermont/blob/main/README.md" \
+      org.opencontainers.image.authors="mittar" \
+      org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="${BUILD_REVISION}" \
+      org.opencontainers.image.created="${BUILD_CREATED}" \
+      org.opencontainers.image.licenses="${BUILD_LICENSES}" \
+      io.github.mittar.build.variant="beta.stable" \
+      io.github.mittar.tor.version="${BUILD_VERSION}" \
+      io.github.mittar.openssl.version="${BUILD_OPENSSL_VERSION}" \
+      io.github.mittar.gcc.version="${BUILD_GCC_VERSION}" \
+      io.github.mittar.gcc.series="16" \
+      io.github.mittar.cpu.target="silvermont" \
+      io.github.mittar.pgo.enabled="true" \
+      io.github.mittar.pgo.mode="use" \
+      io.github.mittar.lto.enabled="true" \
+      io.github.mittar.webtunnel.pgo.mode="off" \
+      io.github.mittar.tor.ref="${TOR_REF}" \
+      io.github.mittar.tor.commit="${TOR_COMMIT}" \
+      io.github.mittar.webtunnel.ref="${WEBTUNNEL_COMMIT}" \
+      io.github.mittar.openssl.ref="${OPENSSL_REF}" \
+      io.github.mittar.libevent.ref="${LIBEVENT_REF}" \
+      io.github.mittar.glibc.ref="${GLIBC_REF}" \
+      io.github.mittar.zlib.ref="${ZLIB_REF}" \
+      io.github.mittar.xz.ref="${XZ_REF}" \
+      io.github.mittar.zstd.ref="${ZSTD_REF}" \
+      io.github.mittar.gperftools.ref="${GPERFTOOLS_REF}"
+
+
 COPY --from=runtime-rootfs / /
 
 ENV GLIBC_PREFIX=/opt/glibc

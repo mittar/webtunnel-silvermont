@@ -29,13 +29,13 @@ ARG OPENSSL_COMMIT=eee4f3b9cfa5b3fa001620147c5717764a5e6889
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=53d4f3f41da27f503cfe3835021a2884acf47bc6
+ARG GLIBC_COMMIT=f7a73b9521d07c22a72c262b3c7a55a5ad23245e
 ARG ZLIB_REF=develop
 ARG ZLIB_COMMIT=cb700d791f330cace9c333edd3f5a7ae7faced93
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=f14ad600ca594745401bca2be4d2ad07d5dbb85a
+ARG ZSTD_COMMIT=bf8a1aa32cb5daa9249833d6eba78610ae8a4782
 ARG GPERFTOOLS_REF=master
 ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
@@ -2830,6 +2830,71 @@ RUN cd /build-logs && \
 # ==========================================
 
 FROM runtime-content AS runtime
+
+# OCI image metadata (runtime only).
+# Source refs are build inputs, not resolved version strings.
+ARG TOR_REF=maint-0.4.9
+ARG TOR_COMMIT=f562d0cfe390c74299d8008a3bba91975552ff34
+ARG WEBTUNNEL_COMMIT=v0.0.7
+ARG OPENSSL_REF
+ARG OPENSSL_COMMIT
+ARG LIBEVENT_REF
+ARG LIBEVENT_COMMIT
+ARG GLIBC_REF
+ARG GLIBC_COMMIT
+ARG ZLIB_REF
+ARG ZLIB_COMMIT
+ARG XZ_REF
+ARG XZ_COMMIT
+ARG ZSTD_REF
+ARG ZSTD_COMMIT
+ARG GPERFTOOLS_REF
+ARG GPERFTOOLS_COMMIT
+ARG BUILD_VERSION=
+ARG BUILD_REVISION=
+ARG BUILD_CREATED=
+ARG BUILD_LICENSES=
+ARG BUILD_OPENSSL_VERSION=
+ARG BUILD_GCC_VERSION=
+
+LABEL org.opencontainers.image.title="WebTunnel Silvermont beta.gen" \
+      org.opencontainers.image.description="Optimized Tor WebTunnel bridge for Intel Silvermont (beta.gen)" \
+      org.opencontainers.image.source="https://github.com/mittar/webtunnel-silvermont" \
+      org.opencontainers.image.url="https://github.com/mittar/webtunnel-silvermont" \
+      org.opencontainers.image.documentation="https://github.com/mittar/webtunnel-silvermont/blob/main/README.md" \
+      org.opencontainers.image.authors="mittar" \
+      org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="${BUILD_REVISION}" \
+      org.opencontainers.image.created="${BUILD_CREATED}" \
+      org.opencontainers.image.licenses="${BUILD_LICENSES}" \
+      io.github.mittar.build.variant="beta.gen" \
+      io.github.mittar.tor.version="${BUILD_VERSION}" \
+      io.github.mittar.openssl.version="${BUILD_OPENSSL_VERSION}" \
+      io.github.mittar.gcc.version="${BUILD_GCC_VERSION}" \
+      io.github.mittar.gcc.series="16" \
+      io.github.mittar.cpu.target="silvermont" \
+      io.github.mittar.pgo.enabled="true" \
+      io.github.mittar.pgo.mode="generate" \
+      io.github.mittar.lto.enabled="true" \
+      io.github.mittar.webtunnel.pgo.mode="collection" \
+      io.github.mittar.tor.ref="${TOR_REF}" \
+      io.github.mittar.tor.commit="${TOR_COMMIT}" \
+      io.github.mittar.webtunnel.ref="${WEBTUNNEL_COMMIT}" \
+      io.github.mittar.openssl.ref="${OPENSSL_REF}" \
+      io.github.mittar.openssl.commit="${OPENSSL_COMMIT}" \
+      io.github.mittar.libevent.ref="${LIBEVENT_REF}" \
+      io.github.mittar.libevent.commit="${LIBEVENT_COMMIT}" \
+      io.github.mittar.glibc.ref="${GLIBC_REF}" \
+      io.github.mittar.glibc.commit="${GLIBC_COMMIT}" \
+      io.github.mittar.zlib.ref="${ZLIB_REF}" \
+      io.github.mittar.zlib.commit="${ZLIB_COMMIT}" \
+      io.github.mittar.xz.ref="${XZ_REF}" \
+      io.github.mittar.xz.commit="${XZ_COMMIT}" \
+      io.github.mittar.zstd.ref="${ZSTD_REF}" \
+      io.github.mittar.zstd.commit="${ZSTD_COMMIT}" \
+      io.github.mittar.gperftools.ref="${GPERFTOOLS_REF}" \
+      io.github.mittar.gperftools.commit="${GPERFTOOLS_COMMIT}"
+
 
 COPY --from=builder /build-logs/test-status/ /build-logs/test-status/
 COPY --from=builder /build-logs/tor-debug-summary.txt /build-logs/tor-debug-summary.txt
