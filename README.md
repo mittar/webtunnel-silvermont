@@ -63,15 +63,15 @@ Original production profiles, library and Go profiles, image archives and genera
 
 ## OCI image metadata
 
-All five Dockerfile variants define OCI image labels in the final runtime stage. These identify the project, build variant, dependency source references, pinned commits where available, CPU target, and PGO/LTO configuration. Optional version, revision, creation date and license labels can be supplied at build time; otherwise they remain empty.
+All five Dockerfile variants define OCI image labels in the final runtime stage. These identify the project, build variant, dependency source references, pinned commits where available, CPU target, and PGO/LTO configuration. By default, version labels refer to the embedded build logs, and the license label refers to the bundled third-party license documentation. Project revision and creation date labels remain empty unless supplied at build time.
 
 ```powershell
 docker image inspect mittarovo/webtunnel-bridge:silvermont --format '{{json .Config.Labels}}' | ConvertFrom-Json
 ```
 
-See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments. Labels do not change the compiled binaries.
+See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and post-build label updates using [Set-WebTunnelImageLabels.ps1](scripts/Set-WebTunnelImageLabels.ps1). Labels do not change the compiled binaries.
 
-## PGO helper scripts
+## Build and PGO helper scripts
 
 | Script | Purpose |
 |---|---|
@@ -79,6 +79,7 @@ See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments. Lab
 | [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization, with Synology defaults and optional `--targetdir` |
 | [sanitizepgo.py](scripts/sanitizepgo.py) | GCC 16.2 GCDA archive sanitization for Tor and supported libraries |
 | [stats.py](scripts/stats.py) | PGO, GCNO/GCDA and LTO/IPA analysis |
+| [Set-WebTunnelImageLabels.ps1](scripts/Set-WebTunnelImageLabels.ps1) | Verified post-build image metadata updates without changing RootFS layers |
 
 See [script documentation](scripts/README.md) for requirements, examples and safety precautions.
 
