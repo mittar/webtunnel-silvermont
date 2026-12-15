@@ -55,10 +55,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg TESTS=1 `
-  --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg TOR_DEBUG_SYMBOLS=0 `
   -t beta:stable `
   -f Dockerfile.beta.stable .
 ```
