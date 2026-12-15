@@ -55,7 +55,6 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg TESTS=1 `
-  --build-arg TOR_RUN_TESTS=0 `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
   --build-arg NO_MISMATCH=0 `
