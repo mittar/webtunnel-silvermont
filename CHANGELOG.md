@@ -2,7 +2,7 @@
 
 History of custom, performance-optimized WebTunnel/Tor Docker images targeting Intel Silvermont.
 
-**Last updated:** 2026-12-16. Dates reflect development and validation, not necessarily Docker Hub releases.
+**Last updated:** 2026-12-17. Dates reflect development and validation, not necessarily Docker Hub releases.
 
 ## Docker images and release channels
 
@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-17 | COMMON / PGO | temporary | Partial PGO profile mismatches following hardening and optimization changes. Profile regeneration pending. |
 | 2026-12-16 | COMMON / BUILD / SECURITY | implemented | Added register clearing, NULL-check retention, Tor IPA-PTA, XZ unroll-and-jam disablement and configurable Tor build jobs. |
 | 2026-12-16 | COMMON / BUILD / LTO | experimental | Added opt-in Tor LTO locality (`LOCALITY=1`) for final builds only; disabled by default. |
 | 2026-12-16 | COMMON / BUILD / SECURITY | experimental | Added opt-in Tor bounds and object-size trap checks (`MEMORY_HARDENING=1`); disabled by default for now. |
