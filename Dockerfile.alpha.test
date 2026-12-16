@@ -3057,6 +3057,41 @@ then
 fi
 TOR_BUILD_AUDIT
 
+# Export the shared unwinder installed in the build toolchain.
+# Debian may provide libgcc-s1 from a newer GCC source package.
+FROM build-toolchain AS gcc-runtime
+RUN set -euo pipefail; \
+    GCC_SOURCE="$(dpkg-query -W -f='${source:Package} ${source:Version}' gcc-16)"; \
+    LIBGCC_SOURCE="$(dpkg-query -W -f='${source:Package} ${source:Version}' libgcc-s1)"; \
+    GCC_PACKAGE="${GCC_SOURCE%% *}"; \
+    LIBGCC_PACKAGE="${LIBGCC_SOURCE%% *}"; \
+    if [[ ! "${GCC_PACKAGE}" =~ ^gcc-[0-9]+$ || ! "${LIBGCC_PACKAGE}" =~ ^gcc-[0-9]+$ ]]; then \
+        echo "ERROR: unexpected GCC source packages: ${GCC_SOURCE} / ${LIBGCC_SOURCE}" >&2; exit 1; \
+    fi; \
+    if (( ${LIBGCC_PACKAGE#gcc-} < ${GCC_PACKAGE#gcc-} )); then \
+        echo "ERROR: shared unwinder is from an older GCC major release: ${GCC_SOURCE} / ${LIBGCC_SOURCE}" >&2; exit 1; \
+    fi; \
+    if [ "${GCC_SOURCE}" != "${LIBGCC_SOURCE}" ]; then \
+        echo "INFO: Debian shared unwinder source differs from compiler: ${GCC_SOURCE} / ${LIBGCC_SOURCE}"; \
+    fi; \
+    LIBGCC_FILE="$(dpkg-query -L libgcc-s1 | grep -E '/libgcc_s\.so\.1$')"; \
+    test -n "${LIBGCC_FILE}"; \
+    LIBGCC_FILE="$(readlink -f "${LIBGCC_FILE}")"; \
+    test -f "${LIBGCC_FILE}"; \
+    test -s "${LIBGCC_FILE}"; \
+    mkdir -p /gcc-runtime; \
+    install -m 0644 "${LIBGCC_FILE}" /gcc-runtime/libgcc_s.so.1; \
+    install -m 0644 /usr/share/doc/libgcc-s1/copyright /gcc-runtime/libgcc-s1.copyright; \
+    readelf -d /gcc-runtime/libgcc_s.so.1 | grep -E '\(SONAME\).*\[libgcc_s\.so\.1\]' >/dev/null; \
+    { \
+        echo "GCC_VERSION $(gcc-16 -dumpfullversion)"; \
+        echo "GCC_SOURCE ${GCC_SOURCE}"; \
+        dpkg-query -W -f='${binary:Package} ${Version}\n' gcc-16 libgcc-s1; \
+        echo "LIBGCC_SOURCE ${LIBGCC_SOURCE}"; \
+        echo "LIBGCC_FILE ${LIBGCC_FILE}"; \
+        echo "LIBGCC_SHA256 $(sha256sum /gcc-runtime/libgcc_s.so.1 | awk '{print $1}')"; \
+    } > /gcc-runtime/BUILD-INFO
+
 # ============================================================
 # PRODUCTION RUNTIME IMAGE
 # ============================================================
@@ -3135,7 +3170,9 @@ ENV OPENSSL_PREFIX=/opt/openssl
 # ============================================================
 
 COPY --from=glibc-builder /opt/glibc/ /opt/glibc/
+COPY --from=gcc-runtime /gcc-runtime/libgcc_s.so.1 /opt/glibc/lib/libgcc_s.so.1
 RUN mkdir -p /usr/local/share/tor-stack
+COPY --from=gcc-runtime /gcc-runtime/BUILD-INFO /usr/local/share/tor-stack/libgcc.BUILD-INFO
 COPY --from=zlib-builder /opt/zlib/BUILD-INFO /usr/local/share/tor-stack/zlib.BUILD-INFO
 COPY --from=xz-builder /opt/xz/BUILD-INFO /usr/local/share/tor-stack/xz.BUILD-INFO
 COPY --from=zstd-builder /opt/zstd/BUILD-INFO /usr/local/share/tor-stack/zstd.BUILD-INFO
@@ -3156,6 +3193,7 @@ COPY --from=builder /licenses/webtunnel/ /usr/share/licenses/tor-webtunnel/webtu
 COPY --from=builder /licenses/go/ /usr/share/licenses/tor-webtunnel/go/
 COPY --from=builder /licenses/go-modules/ /usr/share/licenses/tor-webtunnel/go-modules/
 COPY --from=build-toolchain /usr/share/doc/gcc-16-base/copyright /usr/share/licenses/tor-webtunnel/gcc-runtime/copyright
+COPY --from=gcc-runtime /gcc-runtime/libgcc-s1.copyright /usr/share/licenses/tor-webtunnel/gcc-runtime/libgcc-s1.copyright
 
 RUN cat > /usr/share/licenses/tor-webtunnel/README.txt <<'LICENSES_EOF'
 This directory contains license and copyright files collected from the source trees
@@ -3326,6 +3364,32 @@ RUN LOG="/build-logs/runtime-validation.log"; \
         echo "============================================================"; \
         echo "PRODUCTION RUNTIME VALIDATION"; \
         echo "============================================================"; \
+        echo; \
+        echo "GCC shared unwinder provenance and runtime validation:"; \
+        LIBGCC_RUNTIME=/opt/glibc/lib/libgcc_s.so.1; \
+        LIBGCC_INFO=/usr/local/share/tor-stack/libgcc.BUILD-INFO; \
+        test -s "${LIBGCC_RUNTIME}"; \
+        test -s "${LIBGCC_INFO}"; \
+        cat "${LIBGCC_INFO}"; \
+        printf '%s  %s\n' "$(sed -n 's/^LIBGCC_SHA256 //p' "${LIBGCC_INFO}")" "${LIBGCC_RUNTIME}" | sha256sum -c -; \
+        readelf -h "${LIBGCC_RUNTIME}"; \
+        readelf -d "${LIBGCC_RUNTIME}"; \
+        readelf -V "${LIBGCC_RUNTIME}"; \
+        LIBGCC_NOTES="$(readelf -n "${LIBGCC_RUNTIME}")"; \
+        printf '%s\n' "${LIBGCC_NOTES}"; \
+        if printf '%s\n' "${LIBGCC_NOTES}" | grep -E 'x86 ISA needed:.*x86-64-v[34]'; then \
+            echo "ERROR: shared GCC unwinder requires an ISA above Silvermont" >&2; exit 1; \
+        fi; \
+        LIBGCC_TRACE=/build-logs/tor-libgcc-runtime.log; \
+        if ! env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT -u LD_DEBUG_OUTPUT LC_ALL=C LD_BIND_NOW=1 LD_DEBUG=libs,files,versions /usr/bin/tor --version >"${LIBGCC_TRACE}" 2>&1; then \
+            cat "${LIBGCC_TRACE}" >&2; exit 1; \
+        fi; \
+        LIBGCC_INIT="$(sed -n 's/^.*calling init:[[:space:]]*\([^[:space:]]*\/libgcc_s\.so\.1\)[[:space:]]*$/\1/p' "${LIBGCC_TRACE}")"; \
+        printf 'Loaded GCC shared unwinder: %s\n' "${LIBGCC_INIT}"; \
+        if [ "${LIBGCC_INIT}" != "${LIBGCC_RUNTIME}" ]; then \
+            echo "ERROR: Tor did not load exactly the toolchain GCC shared unwinder" >&2; cat "${LIBGCC_TRACE}" >&2; exit 1; \
+        fi; \
+        echo "GCC shared unwinder runtime validation: PASS"; \
         echo; \
         echo "Tor runtime linkage:"; \
         TOR_LDD="$(env -u LD_LIBRARY_PATH ldd /usr/bin/tor)"; \

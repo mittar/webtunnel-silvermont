@@ -22,6 +22,7 @@ The 2026-12-14 normalization and GCC revision comparisons describe validated dev
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-16 | COMMON / RUNTIME / BUILD | fixed | Replaced Tor's runtime fallback to the base-image GCC shared unwinder with the build-toolchain libgcc_s.so.1 under /opt/glibc/lib, preserving the system library. Added provenance, SHA-256, ELF and actual loader-path validation, plus the bundled unwinder license. Newer GCC unwinder major versions are permitted; Alpha EXPORT loading and SHA-256 were verified. |
 | 2026-12-16 | ALPHA / BETA / STABLE / BUILD | fixed | Aligned final Tor linking with GEN by selecting custom glibc libraries and loader at link time. Replaced post-link `patchelf` rewriting with strict ELF interpreter and RPATH validation. GEN variants remain unchanged. |
 | 2026-12-15 | COMMON / BUILD / AUDIT | implemented | Added report-only compiler/linker audits to all five Dockerfile variants: verbose build evidence, zlib-ng and Zstd compilation databases, compiler flag findings, final Tor link map and trace, static archive provenance, and separate link-time/runtime glibc evidence. GEN uses `PGO_GCOV_NOTES=1`; profile-use builds use `PGO_OPT_RECORD=1`. |
 | 2026-12-15 | ALPHA / BETA / BUILD | implemented | Updated OpenSSL (`f415f710da90`), glibc (`99fe2488cf89`) and Zstd (`3df9f4d4bea2`) pinned commits in the four full-PGO Dockerfiles. Stable source references and Tor commits are unchanged by this update. Recheck profile compatibility after changing source revisions. |
