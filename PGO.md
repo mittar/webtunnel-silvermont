@@ -6,6 +6,8 @@ This guide describes the collection, inspection, optional merging and normalizat
 
 Run from the appropriate Alpha or Beta build context in PowerShell. Use separate working contexts and profiles for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
 
+`TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. Experimental `LOCALITY` is not available in GEN.
+
 ### Alpha GEN
 
 ```powershell
@@ -165,6 +167,8 @@ The first command is a dry run; the second modifies profiles and creates a backu
 ## 8. Analytical build before production
 
 Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
+
+For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1 --build-arg TOR_BUILD_JOBS=8` and keep the same profiles, sources and toolchain. The default is `LOCALITY=0`. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 
 ### Alpha
 

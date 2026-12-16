@@ -24,11 +24,11 @@ ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
 ARG GLIBC_COMMIT=561f5d80ac95c0db4e4668692ea4af9725d790e2
 ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=5fac6a74814312fbaffeeb0f3ac7ee87a30ed8cf
+ARG ZLIB_COMMIT=425d1ec9f2ff2e41b80d184105a38fd8610bcbd9
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=3df9f4d4bea252034dc9058def12fdcbe098c7ad
+ARG ZSTD_COMMIT=6735d686cc3ee2f1debd4f079964d4172c1cf826
 ARG GPERFTOOLS_REF=master
 ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
 ARG PGO_MODE=use
@@ -216,7 +216,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
             -fgcse-after-reload \
             -fipa-cp-clone \
             -fsplit-paths \
-            -ftree-partial-pre \
+            -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks \
             -funswitch-loops \
             -fpredictive-commoning \
             ${OPT_RECORD_FLAG} \
@@ -394,7 +394,7 @@ RUN TCMALLOC_TESTS="${TCMALLOC_RUN_TESTS:-${TESTS}}"; LOG=/tmp/tcmalloc-build.lo
         case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
         OPT_RECORD_FLAG=""; [ "${PGO_OPT_RECORD}" = "1" ] && OPT_RECORD_FLAG="-fsave-optimization-record"; \
         MISMATCH_FLAG=""; [ "${NO_MISMATCH}" = "1" ] && MISMATCH_FLAG="-Wno-error=coverage-mismatch"; \
-        BASE="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init ${AUTO_VAR_INIT_WERROR} -fstack-clash-protection -ffunction-sections -fdata-sections -ftree-partial-pre -fsplit-paths ${OPT_RECORD_FLAG}"; \
+        BASE="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init ${AUTO_VAR_INIT_WERROR} -fstack-clash-protection -ffunction-sections -fdata-sections -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fsplit-paths ${OPT_RECORD_FLAG}"; \
         if [ "${PGO_MODE}" = generate ]; then \
             PFLAGS="-fprofile-generate -fprofile-update=atomic"; \
         else \
@@ -403,7 +403,7 @@ RUN TCMALLOC_TESTS="${TCMALLOC_RUN_TESTS:-${TESTS}}"; LOG=/tmp/tcmalloc-build.lo
         PFLAGS="${PFLAGS:-}"; OPT_RECORD_FLAG="${OPT_RECORD_FLAG:-}"; \
         TCMALLOC_EFFECTIVE_CFLAGS="${BASE}${PFLAGS:+ ${PFLAGS}}"; \
         TCMALLOC_EFFECTIVE_CXXFLAGS="${BASE}${PFLAGS:+ ${PFLAGS}}"; \
-        TCMALLOC_EFFECTIVE_LDFLAGS="-O2 -ftree-partial-pre -fsplit-paths -flto=auto${PFLAGS:+ ${PFLAGS}}${OPT_RECORD_FLAG:+ ${OPT_RECORD_FLAG}}"; \
+        TCMALLOC_EFFECTIVE_LDFLAGS="-O2 -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fsplit-paths -flto=auto${PFLAGS:+ ${PFLAGS}}${OPT_RECORD_FLAG:+ ${OPT_RECORD_FLAG}}"; \
         echo "TCMALLOC CFLAGS   : ${TCMALLOC_EFFECTIVE_CFLAGS}"; \
         echo "TCMALLOC CXXFLAGS : ${TCMALLOC_EFFECTIVE_CXXFLAGS}"; \
         echo "TCMALLOC LDFLAGS  : ${TCMALLOC_EFFECTIVE_LDFLAGS}"; \
@@ -738,8 +738,8 @@ ENV RANLIB=gcc-ranlib-16
 ENV NM=gcc-nm-16
 
 ENV ZLIB_PREFIX=/opt/zlib
-ENV ZLIB_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
-ENV ZLIB_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV ZLIB_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV ZLIB_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
 
 
 COPY --from=pgo-map /mapped/ /var/lib/tor/pgo/
@@ -956,8 +956,8 @@ ENV RANLIB=gcc-ranlib-16
 ENV NM=gcc-nm-16
 
 ENV XZ_PREFIX=/opt/xz
-ENV XZ_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fpredictive-commoning -fsplit-paths -ftree-partial-pre -floop-unroll-and-jam -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
-ENV XZ_LDFLAGS="-O2 -fpredictive-commoning -fsplit-paths -ftree-partial-pre -floop-unroll-and-jam -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV XZ_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fno-loop-unroll-and-jam -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV XZ_LDFLAGS="-O2 -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fno-loop-unroll-and-jam -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
 
 
 COPY --from=pgo-map /mapped/ /var/lib/tor/pgo/
@@ -1132,8 +1132,8 @@ ENV RANLIB=gcc-ranlib-16
 ENV NM=gcc-nm-16
 
 ENV ZSTD_PREFIX=/opt/zstd
-ENV ZSTD_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
-ENV ZSTD_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV ZSTD_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV ZSTD_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
 
 
 COPY --from=pgo-map /mapped/ /var/lib/tor/pgo/
@@ -1347,8 +1347,8 @@ ENV NM=gcc-nm-16
 
 ENV LIBEVENT_PREFIX=/opt/libevent
 COPY --from=pgo-map /mapped/ /var/lib/tor/pgo/
-ENV LIBEVENT_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
-ENV LIBEVENT_LDFLAGS="-O2 -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV LIBEVENT_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
+ENV LIBEVENT_LDFLAGS="-O2 -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-use -fprofile-dir=/var/lib/tor/pgo -fprofile-correction -Wno-error=missing-profile"
 
 
 WORKDIR /build-libevent
@@ -1555,6 +1555,8 @@ ARG WEBTUNNEL_COMMIT=main
 
 # 0 = normal parallel build; 1 = diagnostic single-threaded build.
 ARG PGO_SINGLE_THREAD=0
+ARG TOR_BUILD_JOBS=16
+ARG LOCALITY=0
 # PGO_OPT_RECORD=0: normal compact FINAL; 1: save GCC optimizer records for Tor + every PGO library.
 
 # 0 = auto-detect the new integrated topology's profile count. After the first
@@ -1571,8 +1573,8 @@ ARG PGO_MIN_PROFILE_COUNT=100
 ENV TERM=xterm
 
 # Keep code-generation flags aligned with dockerfile.gen.
-ENV BASE_CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
-ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -fsplit-paths -ftree-partial-pre -fipa-cp-clone -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc"
+ENV BASE_CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
+ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc"
 
 # Force Tor's configure checks and build to use the custom Libevent and
 # OpenSSL. Explicit configure paths plus final linkage checks prevent an
@@ -1715,6 +1717,7 @@ RUN LOG="/build-logs/tor-source.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
         TOR_RECORD_FLAG=""; \
@@ -1870,6 +1873,7 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR TEST SUITE - CLEAN NON-PGO BUILD"; \
         echo "============================================================"; \
@@ -1943,7 +1947,7 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
                     exit 1; \
                 fi; \
             fi; \
-            BUILD_JOBS="$(nproc)"; \
+            BUILD_JOBS="${TOR_BUILD_JOBS}"; \
             TEST_JOBS="${TOR_TEST_JOBS}"; \
             case "${TEST_JOBS}" in \
                 ''|*[!0-9]*|0) \
@@ -1956,7 +1960,7 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
             make -j"${BUILD_JOBS}"; \
             echo; \
             echo "Running Tor test suite with upstream-like parallelism: make -j${TEST_JOBS} -k check"; \
-            echo "(Tor CI defaults to -j4 -k; keep the compile itself at -j$(nproc).)"; \
+            echo "(Tor CI defaults to -j4 -k; keep the compile itself at -j${BUILD_JOBS}.)"; \
             set +e; \
             make -j"${TEST_JOBS}" -k check; \
             TEST_RC=$?; \
@@ -2211,6 +2215,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR PGO BUILD"; \
         echo "============================================================"; \
@@ -2265,7 +2270,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
             echo "Running diagnostic single-threaded build: make -j1"; \
             if [ "${PGO_OPT_RECORD}" = "1" ]; then make V=1 -j1; else make -j1; fi; \
         elif [ "${PGO_SINGLE_THREAD}" = "0" ]; then \
-            JOBS="$(nproc)"; \
+            JOBS="${TOR_BUILD_JOBS}"; \
             echo "Running parallel build: make -j${JOBS}"; \
             if [ "${PGO_OPT_RECORD}" = "1" ]; then make V=1 -j"${JOBS}"; else make -j"${JOBS}"; fi; \
         else \

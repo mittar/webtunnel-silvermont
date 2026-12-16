@@ -22,6 +22,8 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-16 | COMMON / BUILD / SECURITY | implemented | Added register clearing, NULL-check retention, Tor IPA-PTA, XZ unroll-and-jam disablement and configurable Tor build jobs. |
+| 2026-12-16 | COMMON / BUILD / LTO | experimental | Added opt-in Tor LTO locality (`LOCALITY=1`) for final builds only; disabled by default. |
 | 2026-12-16 | STABLE / BUILD | implemented | Standardized automatic selection of the latest stable dependency releases, including the maintained glibc release branch. Tor pin unchanged. |
 | 2026-12-16 | COMMON / BUILD / AUDIT / TOOLS | fixed | Improved compiler/linker audits: command parsing, object classification, ordered flags and provenance. Extended `stats.py` reports and TEST → EXPORT selection with `--input` override. |
 | 2026-12-16 | STABLE / BUILD / LTO | implemented | Unified zlib-ng with the fixed Silvermont SIMD configuration and enforced LTO. Tor-only PGO and OpenSSL dispatch remain unchanged. |
@@ -78,15 +80,17 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Component | Additional optimization flags on top of `-O2` |
 |---|---|
-| Tor | `-fsplit-paths`, `-ftree-partial-pre`, `-fipa-cp-clone` |
+| Tor | `-fsplit-paths`, `-ftree-partial-pre`, `-fipa-cp-clone`, `-fipa-pta` |
 | OpenSSL | `-fgcse-after-reload`, `-fipa-cp-clone`, `-fsplit-paths`, `-ftree-partial-pre`, `-funswitch-loops`, `-fpredictive-commoning` |
 | TCMalloc | `-ftree-partial-pre`, `-fsplit-paths` |
 | zlib-ng, Zstd | `-fvect-cost-model=dynamic`, `-fpredictive-commoning`, `-fsplit-paths`, `-ftree-partial-pre` |
-| XZ | `-fpredictive-commoning`, `-fsplit-paths`, `-ftree-partial-pre`, `-floop-unroll-and-jam` |
+| XZ | `-fpredictive-commoning`, `-fsplit-paths`, `-ftree-partial-pre`, `-fno-loop-unroll-and-jam` |
 | Libevent | `-fsplit-paths`, `-ftree-partial-pre` |
 | glibc | `-ftree-partial-pre`, `-fsplit-paths`, `-fvect-cost-model=dynamic` |
 
 Explicitly configured optimization flags. Upstream build systems may append or override flags: Tor adds stronger stack protection and disables strict aliasing, OpenSSL retains effective -O2, and glibc and Zstd use object-specific exceptions. Tor additionally enables PGO-driven optimizations. Effective flags are available in optional build audits.
+
+Additional hardening for Tor and all listed libraries except glibc: `-fzero-call-used-regs=used-gpr`, `-fno-delete-null-pointer-checks`. Experimental Tor LTO locality (`-fipa-reorder-for-locality`) is enabled only with `LOCALITY=1` in final builds.
 
 ## 2026-11
 

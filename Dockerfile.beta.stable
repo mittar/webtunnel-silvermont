@@ -222,7 +222,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
             -fgcse-after-reload \
             -fipa-cp-clone \
             -fsplit-paths \
-            -ftree-partial-pre \
+            -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks \
             -funswitch-loops \
             -fpredictive-commoning \
             ${OPT_RECORD_FLAG} \
@@ -414,11 +414,11 @@ RUN TCMALLOC_TESTS="${TCMALLOC_RUN_TESTS:-${TESTS}}"; LOG=/tmp/tcmalloc-build.lo
         ./autogen.sh; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         OPT_RECORD_FLAG=""; [ "${PGO_OPT_RECORD}" = "1" ] && OPT_RECORD_FLAG="-fsave-optimization-record"; \
-        BASE="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init ${AUTO_VAR_INIT_WERROR} -fstack-clash-protection -ffunction-sections -fdata-sections -ftree-partial-pre -fsplit-paths ${OPT_RECORD_FLAG}"; \
+        BASE="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init ${AUTO_VAR_INIT_WERROR} -fstack-clash-protection -ffunction-sections -fdata-sections -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fsplit-paths ${OPT_RECORD_FLAG}"; \
         PFLAGS="${PFLAGS:-}"; OPT_RECORD_FLAG="${OPT_RECORD_FLAG:-}"; \
         TCMALLOC_EFFECTIVE_CFLAGS="${BASE}${PFLAGS:+ ${PFLAGS}}"; \
         TCMALLOC_EFFECTIVE_CXXFLAGS="${BASE}${PFLAGS:+ ${PFLAGS}}"; \
-        TCMALLOC_EFFECTIVE_LDFLAGS="-O2 -ftree-partial-pre -fsplit-paths -flto=auto${PFLAGS:+ ${PFLAGS}}${OPT_RECORD_FLAG:+ ${OPT_RECORD_FLAG}}"; \
+        TCMALLOC_EFFECTIVE_LDFLAGS="-O2 -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fsplit-paths -flto=auto${PFLAGS:+ ${PFLAGS}}${OPT_RECORD_FLAG:+ ${OPT_RECORD_FLAG}}"; \
         echo "TCMALLOC CFLAGS   : ${TCMALLOC_EFFECTIVE_CFLAGS}"; \
         echo "TCMALLOC CXXFLAGS : ${TCMALLOC_EFFECTIVE_CXXFLAGS}"; \
         echo "TCMALLOC LDFLAGS  : ${TCMALLOC_EFFECTIVE_LDFLAGS}"; \
@@ -798,8 +798,8 @@ ENV NM=gcc-nm-16
 ENV ZLIB_PREFIX=/opt/zlib
 # zlib-ng profile hotspots: deflate match finding, rolling hash insertion and inflate fast paths.
 # Dynamic vector cost permits guarded vector versions; predictive commoning targets repeated loop loads.
-ENV ZLIB_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre"
-ENV ZLIB_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
+ENV ZLIB_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks"
+ENV ZLIB_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
 
 
 WORKDIR /build-zlib
@@ -1027,8 +1027,8 @@ ENV NM=gcc-nm-16
 ENV XZ_PREFIX=/opt/xz
 # liblzma profile hotspots: LZMA optimum-price calculation and binary-tree match finder.
 # Predictive commoning is selected for repeated memory work across loop iterations.
-ENV XZ_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fpredictive-commoning -fsplit-paths -ftree-partial-pre -floop-unroll-and-jam"
-ENV XZ_LDFLAGS="-O2 -fpredictive-commoning -fsplit-paths -ftree-partial-pre -floop-unroll-and-jam -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
+ENV XZ_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fno-loop-unroll-and-jam"
+ENV XZ_LDFLAGS="-O2 -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fno-loop-unroll-and-jam -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
 
 
 WORKDIR /build-xz
@@ -1209,8 +1209,8 @@ ENV NM=gcc-nm-16
 ENV ZSTD_PREFIX=/opt/zstd
 # Zstd profile hotspots: match finding, ZSTD_count and FSE/HUF compression paths.
 # Dynamic vector cost allows guarded vector loops; predictive commoning targets repeated match-loop loads.
-ENV ZSTD_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre"
-ENV ZSTD_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
+ENV ZSTD_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks"
+ENV ZSTD_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
 
 
 WORKDIR /build-zstd
@@ -1431,8 +1431,8 @@ ENV NM=gcc-nm-16
 ENV LIBEVENT_PREFIX=/opt/libevent
 # Libevent profile hotspots: event_add, event activation/callbacks and epoll dispatch.
 # Split loop backedges and use PRE for shared calculations across event-state paths.
-ENV LIBEVENT_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre"
-ENV LIBEVENT_LDFLAGS="-O2 -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
+ENV LIBEVENT_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks"
+ENV LIBEVENT_LDFLAGS="-O2 -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections"
 
 
 WORKDIR /build-libevent
@@ -1650,6 +1650,8 @@ ARG WEBTUNNEL_COMMIT=latest-stable
 
 # Legacy argument name retained: 0 = normal parallel Tor build; 1 = diagnostic single-threaded build.
 ARG PGO_SINGLE_THREAD=0
+ARG TOR_BUILD_JOBS=16
+ARG LOCALITY=0
 # Optional GCC optimizer records for supported C/C++ components; these are diagnostics, not PGO profiles.
 ARG PGO_OPT_RECORD
 ARG NO_MISMATCH
@@ -1665,8 +1667,8 @@ ENV TERM=xterm
 # Keep code-generation flags aligned with dockerfile.gen.
 # Tor uses beta:export target flags and profile-guided optimization.
 # The stable libraries retain their own non-PGO flags.
-ENV BASE_CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
-ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
+ENV BASE_CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
+ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
 
 # Force Tor's configure checks and build to use the custom Libevent and
 # OpenSSL. Explicit configure paths plus final linkage checks prevent an
@@ -1946,6 +1948,7 @@ RUN LOG="/build-logs/tor-source.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
         MISMATCH_FLAG=""; if [ "${NO_MISMATCH}" = "1" ]; then MISMATCH_FLAG="-Wno-error=coverage-mismatch"; fi; \
@@ -2107,6 +2110,7 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR TEST SUITE - CLEAN NON-PGO BUILD"; \
         echo "============================================================"; \
@@ -2190,7 +2194,7 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
                     exit 1; \
                 fi; \
             fi; \
-            BUILD_JOBS="$(nproc)"; \
+            BUILD_JOBS="${TOR_BUILD_JOBS}"; \
             TEST_JOBS="${TOR_TEST_JOBS}"; \
             case "${TEST_JOBS}" in \
                 ''|*[!0-9]*|0) \
@@ -2203,7 +2207,7 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
             make -j"${BUILD_JOBS}"; \
             echo; \
             echo "Running Tor test suite with upstream-like parallelism: make -j${TEST_JOBS} -k check"; \
-            echo "(Tor CI defaults to -j4 -k; keep the compile itself at -j$(nproc).)"; \
+            echo "(Tor CI defaults to -j4 -k; keep the compile itself at -j${BUILD_JOBS}.)"; \
             set +e; \
             make -j"${TEST_JOBS}" -k check; \
             TEST_RC=$?; \
@@ -2318,6 +2322,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR PGO BUILD"; \
         echo "============================================================"; \
@@ -2374,7 +2379,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
             echo "Running diagnostic single-threaded build: make -j1"; \
             if [ "${PGO_OPT_RECORD}" = "1" ]; then make V=1 -j1; else make -j1; fi; \
         elif [ "${PGO_SINGLE_THREAD}" = "0" ]; then \
-            JOBS="$(nproc)"; \
+            JOBS="${TOR_BUILD_JOBS}"; \
             echo "Running parallel build: make -j${JOBS}"; \
             if [ "${PGO_OPT_RECORD}" = "1" ]; then make V=1 -j"${JOBS}"; else make -j"${JOBS}"; fi; \
         else \

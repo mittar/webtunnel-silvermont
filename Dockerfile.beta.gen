@@ -31,11 +31,11 @@ ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
 ARG GLIBC_COMMIT=99fe2488cf890734b900bc825183f80e59c62fa8
 ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=5fac6a74814312fbaffeeb0f3ac7ee87a30ed8cf
+ARG ZLIB_COMMIT=425d1ec9f2ff2e41b80d184105a38fd8610bcbd9
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=3df9f4d4bea252034dc9058def12fdcbe098c7ad
+ARG ZSTD_COMMIT=6735d686cc3ee2f1debd4f079964d4172c1cf826
 ARG GPERFTOOLS_REF=master
 ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
@@ -188,7 +188,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
             -fgcse-after-reload \
             -fipa-cp-clone \
             -fsplit-paths \
-            -ftree-partial-pre \
+            -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks \
             -funswitch-loops \
             -fpredictive-commoning \
             -fprofile-generate \
@@ -353,7 +353,7 @@ RUN TCMALLOC_TESTS="${TCMALLOC_RUN_TESTS:-${TESTS}}"; LOG=/tmp/tcmalloc-build.lo
             exit 1; \
         fi; \
         ./autogen.sh; \
-        BASE="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init ${AUTO_VAR_INIT_WERROR} -fstack-clash-protection -ffunction-sections -fdata-sections -ftree-partial-pre -fsplit-paths"; \
+        BASE="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init ${AUTO_VAR_INIT_WERROR} -fstack-clash-protection -ffunction-sections -fdata-sections -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fsplit-paths"; \
         if [ "${PGO_MODE}" = generate ]; then \
             PFLAGS="-fprofile-generate -fprofile-update=atomic"; \
             if [ "${PGO_GCOV_NOTES}" = "1" ]; then PFLAGS="${PFLAGS} -ftest-coverage -fprofile-abs-path"; fi; \
@@ -363,7 +363,7 @@ RUN TCMALLOC_TESTS="${TCMALLOC_RUN_TESTS:-${TESTS}}"; LOG=/tmp/tcmalloc-build.lo
         PFLAGS="${PFLAGS:-}"; OPT_RECORD_FLAG="${OPT_RECORD_FLAG:-}"; \
         TCMALLOC_EFFECTIVE_CFLAGS="${BASE}${PFLAGS:+ ${PFLAGS}}"; \
         TCMALLOC_EFFECTIVE_CXXFLAGS="${BASE}${PFLAGS:+ ${PFLAGS}}"; \
-        TCMALLOC_EFFECTIVE_LDFLAGS="-O2 -ftree-partial-pre -fsplit-paths -flto=auto${PFLAGS:+ ${PFLAGS}}${OPT_RECORD_FLAG:+ ${OPT_RECORD_FLAG}}"; \
+        TCMALLOC_EFFECTIVE_LDFLAGS="-O2 -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fsplit-paths -flto=auto${PFLAGS:+ ${PFLAGS}}${OPT_RECORD_FLAG:+ ${OPT_RECORD_FLAG}}"; \
         echo "TCMALLOC CFLAGS   : ${TCMALLOC_EFFECTIVE_CFLAGS}"; \
         echo "TCMALLOC CXXFLAGS : ${TCMALLOC_EFFECTIVE_CXXFLAGS}"; \
         echo "TCMALLOC LDFLAGS  : ${TCMALLOC_EFFECTIVE_LDFLAGS}"; \
@@ -692,8 +692,8 @@ ENV RANLIB=gcc-ranlib-16
 ENV NM=gcc-nm-16
 
 ENV ZLIB_PREFIX=/opt/zlib
-ENV ZLIB_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fprofile-generate -fprofile-update=atomic"
-ENV ZLIB_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
+ENV ZLIB_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fprofile-generate -fprofile-update=atomic"
+ENV ZLIB_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
 
 
 WORKDIR /build-zlib
@@ -901,8 +901,8 @@ ENV RANLIB=gcc-ranlib-16
 ENV NM=gcc-nm-16
 
 ENV XZ_PREFIX=/opt/xz
-ENV XZ_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fpredictive-commoning -fsplit-paths -ftree-partial-pre -floop-unroll-and-jam -fprofile-generate -fprofile-update=atomic"
-ENV XZ_LDFLAGS="-O2 -fpredictive-commoning -fsplit-paths -ftree-partial-pre -floop-unroll-and-jam -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
+ENV XZ_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fno-loop-unroll-and-jam -fprofile-generate -fprofile-update=atomic"
+ENV XZ_LDFLAGS="-O2 -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fno-loop-unroll-and-jam -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
 
 
 WORKDIR /build-xz
@@ -1068,8 +1068,8 @@ ENV RANLIB=gcc-ranlib-16
 ENV NM=gcc-nm-16
 
 ENV ZSTD_PREFIX=/opt/zstd
-ENV ZSTD_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fprofile-generate -fprofile-update=atomic"
-ENV ZSTD_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
+ENV ZSTD_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fprofile-generate -fprofile-update=atomic"
+ENV ZSTD_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
 
 
 WORKDIR /build-zstd
@@ -1273,8 +1273,8 @@ ENV RANLIB=gcc-ranlib-16
 ENV NM=gcc-nm-16
 
 ENV LIBEVENT_PREFIX=/opt/libevent
-ENV LIBEVENT_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fprofile-generate -fprofile-update=atomic"
-ENV LIBEVENT_LDFLAGS="-O2 -fsplit-paths -ftree-partial-pre -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
+ENV LIBEVENT_CFLAGS="-O2 -march=silvermont -mtune=silvermont -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -fPIC -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fprofile-generate -fprofile-update=atomic"
+ENV LIBEVENT_LDFLAGS="-O2 -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -flto=auto -Wl,-O1 -Wl,--as-needed -Wl,--gc-sections -fprofile-generate -fprofile-update=atomic"
 
 
 WORKDIR /build-libevent
@@ -1467,6 +1467,7 @@ ARG TOR_REF=maint-0.4.9
 ARG TOR_COMMIT=f562d0cfe390c74299d8008a3bba91975552ff34
 ARG WEBTUNNEL_COMMIT=v0.0.7
 ARG PGO_SINGLE_THREAD=0
+ARG TOR_BUILD_JOBS=16
 # Optional matching gcov notes for Tor and every GCC-PGO library.
 # Does not add runtime counters beyond PGO.
 ARG PGO_GCOV_NOTES=0
@@ -1501,10 +1502,10 @@ ENV LZMA_LIBS="/opt/xz/lib/liblzma.a -pthread"
 ENV ZSTD_CFLAGS="-I/opt/zstd/include"
 ENV ZSTD_LIBS="/opt/zstd/lib/libzstd.a -pthread"
 
-ENV CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fprofile-generate -fprofile-update=atomic -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
+ENV CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fprofile-generate -fprofile-update=atomic -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
 
 # Tor and its libraries are static archives; only custom glibc is dynamic.
-ENV LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -fprofile-generate -fprofile-update=atomic -static-libgcc -fsplit-paths -ftree-partial-pre -fipa-cp-clone"
+ENV LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -fprofile-generate -fprofile-update=atomic -static-libgcc -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
 
 # ==========================================
 # GO
@@ -1882,7 +1883,7 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
                     exit 1; \
                 fi; \
             fi; \
-            BUILD_JOBS="$(nproc)"; \
+            BUILD_JOBS="${TOR_BUILD_JOBS}"; \
             echo; \
             echo "Building clean test tree: make -j${BUILD_JOBS}"; \
             make -j"${BUILD_JOBS}"; \
@@ -1968,7 +1969,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
             echo "Running make V=1 -j1"; \
             make V=1 -j1; \
         elif [ "${PGO_SINGLE_THREAD}" = "0" ]; then \
-            JOBS="$(nproc)"; \
+            JOBS="${TOR_BUILD_JOBS}"; \
             echo "Running make V=1 -j${JOBS}"; \
             make V=1 -j"${JOBS}"; \
         else \

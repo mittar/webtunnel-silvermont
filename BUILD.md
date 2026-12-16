@@ -181,12 +181,18 @@ Adjust test parallelism and timeouts:
 | `PGO_EXPECTED_PROFILE_COUNT` | `0` | Profile-use builds | Expected Tor GCDA count; `0` selects automatic count mode |
 | `PGO_MIN_PROFILE_COUNT` | `100` | Profile-use builds | Minimum accepted Tor profile count |
 | `PGO_SINGLE_THREAD` | `0` | All variants | `1` selects single-threaded Tor compilation for diagnostics |
+| `TOR_BUILD_JOBS` | `16` | All variants | Parallel Tor compilation jobs, including the clean test build |
+| `LOCALITY` | `0` | Alpha TEST, Beta EXPORT, Stable | Experimental: `1` enables `-fipa-reorder-for-locality` at Tor LTO link time |
 | `TOR_DEBUG_SYMBOLS` | `0` | All variants | Selects the Tor debug-symbol configuration |
 | `INTEGRATED_STACK_REV` | `2` | All variants | Internal integrated-stack revision argument |
 
 Keep `PGO_MODE` at the default selected by the Dockerfile.
 GEN and profile-use Dockerfiles have different build workflows and input requirements.
 Stable uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
+
+Use `--build-arg TOR_BUILD_JOBS=8` to reduce Tor compilation concurrency. `PGO_SINGLE_THREAD=1` overrides the main Tor build; `TOR_TEST_JOBS` controls test execution separately. Other libraries and `-flto=auto` are unchanged; the LTO worker count is not explicitly capped.
+
+Experimental locality is disabled by default and unavailable in GEN. Enable it with `--build-arg LOCALITY=1 --build-arg TOR_BUILD_JOBS=8`. It may substantially increase link time and peak RAM usage; runtime performance gains are not yet established.
 
 `NO_MISMATCH=1` does not repair incompatible profiles.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
