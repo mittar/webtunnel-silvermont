@@ -2,6 +2,11 @@
 
 This guide describes the collection, inspection, optional merging and normalization of GCC and Go profiles, followed by analytical and production builds. See [BUILD.md](BUILD.md) for release commands.
 
+> [!NOTE]
+> Existing PGO profiles are temporarily partially incompatible
+> with the updated hardening and optimization configuration.
+> New profiles will be collected with hardening enabled.
+
 ## 1. Build instrumented GEN images
 
 Run from the appropriate Alpha or Beta build context in PowerShell. Use separate working contexts and profiles for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
