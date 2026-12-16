@@ -90,7 +90,32 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 Explicitly configured optimization flags. Upstream build systems may append or override flags: Tor adds stronger stack protection and disables strict aliasing, OpenSSL retains effective -O2, and glibc and Zstd use object-specific exceptions. Tor additionally enables PGO-driven optimizations. Effective flags are available in optional build audits.
 
-Additional hardening for Tor and all listed libraries except glibc: `-fzero-call-used-regs=used-gpr`, `-fno-delete-null-pointer-checks`. Experimental Tor LTO locality (`-fipa-reorder-for-locality`) is enabled only with `LOCALITY=1` in final builds.
+Experimental Tor LTO locality (`-fipa-reorder-for-locality`) is enabled only with `LOCALITY=1` in final builds.
+
+### 2026-12-16 — Security hardening flags
+
+| Protection | Flag / configuration | Components |
+|---|---|---|
+| Stack protection | `-fstack-protector-strong` | All; Tor override and glibc exceptions |
+| Extended stack protection | `-fstack-protector-all` | Tor (upstream) |
+| Stack clash protection | `-fstack-clash-protection` | All |
+| Fortified libc operations | `-D_FORTIFY_SOURCE=3` | All; glibc exceptions |
+| Automatic variable initialization | `-ftrivial-auto-var-init=zero` | All |
+| Register clearing | `-fzero-call-used-regs=used-gpr` | All except glibc |
+| NULL-check retention | `-fno-delete-null-pointer-checks` | All except glibc |
+| Format string diagnostics | `-Wformat -Werror=format-security` | All; non-fatal for glibc |
+| Auto-init diagnostics | `-Wtrivial-auto-var-init` | All except glibc |
+| Control-flow protection | `-fcf-protection=full` | Tor, OpenSSL |
+| Position-independent executable | `-fPIE`, `-pie` | Tor |
+| RELRO | `-Wl,-z,relro` | Tor, glibc; configured for OpenSSL |
+| Immediate symbol binding | `-Wl,-z,now` | Tor, glibc; configured for OpenSSL |
+| Non-executable stack | `-Wl,-z,noexecstack` | Tor; configured for OpenSSL |
+| Assembler stack protection | `-Wa,--noexecstack` | OpenSSL, Zstd; glibc assembly |
+| glibc stack protection | `--enable-stack-protector=strong` | glibc |
+| glibc fortification | `--enable-fortify-source=3` | glibc |
+| glibc immediate binding | `--enable-bind-now` | glibc |
+
+Configured and observed hardening flags. Upstream overrides, assembly and object-specific exceptions apply. Tor and Libevent additionally use `-fno-strict-aliasing`. Compiler control-flow protection flags do not imply active hardware CET protection.
 
 ## 2026-11
 
