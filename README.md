@@ -1,6 +1,6 @@
 # WebTunnel Silvermont
 
-Performance-optimized Tor WebTunnel Docker images specifically targeting Intel Silvermont processors with AES-NI and PCLMULQDQ support, including compatible Synology NAS models, featuring GCC PGO/LTO, custom-built libraries, security hardening, and Alpha, Beta and Stable release channels.
+Performance-optimized Tor WebTunnel Docker images specifically targeting Intel Silvermont processors with AES-NI and PCLMULQDQ support, including compatible Synology NAS models running legacy Linux 3.10.x kernels with a modern, custom-built glibc provided within the container, featuring GCC PGO/LTO, custom-built libraries, security hardening, and Alpha, Beta and Stable release channels.
 
 ## Release channels
 
