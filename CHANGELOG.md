@@ -24,6 +24,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 |---|---|---|---|
 | 2026-12-16 | COMMON / BUILD / SECURITY | implemented | Added register clearing, NULL-check retention, Tor IPA-PTA, XZ unroll-and-jam disablement and configurable Tor build jobs. |
 | 2026-12-16 | COMMON / BUILD / LTO | experimental | Added opt-in Tor LTO locality (`LOCALITY=1`) for final builds only; disabled by default. |
+| 2026-12-16 | COMMON / BUILD / SECURITY | experimental | Added opt-in Tor bounds and object-size trap checks (`MEMORY_HARDENING=1`); disabled by default for now. |
 | 2026-12-16 | STABLE / BUILD | implemented | Standardized automatic selection of the latest stable dependency releases, including the maintained glibc release branch. Tor pin unchanged. |
 | 2026-12-16 | COMMON / BUILD / AUDIT / TOOLS | fixed | Improved compiler/linker audits: command parsing, object classification, ordered flags and provenance. Extended `stats.py` reports and TEST → EXPORT selection with `--input` override. |
 | 2026-12-16 | STABLE / BUILD / LTO | implemented | Unified zlib-ng with the fixed Silvermont SIMD configuration and enforced LTO. Tor-only PGO and OpenSSL dispatch remain unchanged. |
@@ -114,6 +115,7 @@ Experimental Tor LTO locality (`-fipa-reorder-for-locality`) is enabled only wit
 | glibc stack protection | `--enable-stack-protector=strong` | glibc |
 | glibc fortification | `--enable-fortify-source=3` | glibc |
 | glibc immediate binding | `--enable-bind-now` | glibc |
+| Memory access checks (experimental) | `-fsanitize=bounds,object-size` + `-fsanitize-trap=bounds,object-size` | Tor (`MEMORY_HARDENING=1` only) |
 
 Hardening flags verified against build logs. Component-specific overrides and assembly exceptions apply. CET enforcement requires compatible hardware and OS support.
 

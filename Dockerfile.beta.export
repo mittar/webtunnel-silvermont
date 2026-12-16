@@ -18,17 +18,17 @@
 # ==========================================
 
 ARG OPENSSL_REF=master
-ARG OPENSSL_COMMIT=f415f710da905cf60c35588fbbdef647dbef07c5
+ARG OPENSSL_COMMIT=ab056904134ab9f6e6b624426531e3331ce46e5e
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=561f5d80ac95c0db4e4668692ea4af9725d790e2
+ARG GLIBC_COMMIT=d47f216f461710dca29536585b29441cb1ff5ba3
 ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=425d1ec9f2ff2e41b80d184105a38fd8610bcbd9
+ARG ZLIB_COMMIT=972c53408954acc8a6d3c49a8a247cfd168b7c87
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=6735d686cc3ee2f1debd4f079964d4172c1cf826
+ARG ZSTD_COMMIT=c858aa3ed9c4a7cecd9862b9b1af2e45537a27e4
 ARG GPERFTOOLS_REF=master
 ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
 ARG PGO_MODE=use
@@ -1556,6 +1556,7 @@ ARG WEBTUNNEL_COMMIT=v0.0.7
 # 0 = normal parallel build; 1 = diagnostic single-threaded build.
 ARG PGO_SINGLE_THREAD=0
 ARG TOR_BUILD_JOBS=16
+ARG MEMORY_HARDENING=0
 ARG LOCALITY=0
 # PGO_OPT_RECORD=0: normal compact FINAL; 1: save GCC optimizer records for Tor + every PGO library.
 
@@ -1719,6 +1720,14 @@ RUN LOG="/build-logs/tor-source.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${MEMORY_HARDENING}" in \
+            0) ;; \
+            1) \
+                export BASE_CFLAGS="${BASE_CFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size"; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size" ;; \
+            *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
+        echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
         case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
@@ -1876,6 +1885,14 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${MEMORY_HARDENING}" in \
+            0) ;; \
+            1) \
+                export BASE_CFLAGS="${BASE_CFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size"; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size" ;; \
+            *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
+        echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
         case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR TEST SUITE - CLEAN NON-PGO BUILD"; \
@@ -2223,6 +2240,14 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${MEMORY_HARDENING}" in \
+            0) ;; \
+            1) \
+                export BASE_CFLAGS="${BASE_CFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size"; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size" ;; \
+            *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
+        echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
         case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR PGO BUILD"; \

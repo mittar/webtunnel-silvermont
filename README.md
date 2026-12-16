@@ -45,6 +45,7 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - Separate instrumented Alpha and Beta builds for generating profiles.
 - Build diagnostics, validation, optional compiler/linker audits and optimization records.
 - Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`) and experimental final-build LTO locality (`LOCALITY=0` by default; not available in GEN).
+- Experimental Tor memory hardening (`MEMORY_HARDENING=0` by default; available in all builds).
 
 See [PGO.md](PGO.md) for profile generation, collection, merging and analytical builds, [BUILD.md](BUILD.md) for the release build, validation and export workflow, and [CHANGELOG.md](CHANGELOG.md) for the technical development history.
 

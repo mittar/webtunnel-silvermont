@@ -1651,6 +1651,7 @@ ARG WEBTUNNEL_COMMIT=latest-stable
 # Legacy argument name retained: 0 = normal parallel Tor build; 1 = diagnostic single-threaded build.
 ARG PGO_SINGLE_THREAD=0
 ARG TOR_BUILD_JOBS=16
+ARG MEMORY_HARDENING=0
 ARG LOCALITY=0
 # Optional GCC optimizer records for supported C/C++ components; these are diagnostics, not PGO profiles.
 ARG PGO_OPT_RECORD
@@ -1948,6 +1949,14 @@ RUN LOG="/build-logs/tor-source.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${MEMORY_HARDENING}" in \
+            0) ;; \
+            1) \
+                export BASE_CFLAGS="${BASE_CFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size"; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size" ;; \
+            *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
+        echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
         case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
@@ -2110,6 +2119,14 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${MEMORY_HARDENING}" in \
+            0) ;; \
+            1) \
+                export BASE_CFLAGS="${BASE_CFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size"; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size" ;; \
+            *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
+        echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
         case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR TEST SUITE - CLEAN NON-PGO BUILD"; \
@@ -2322,6 +2339,14 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
     set +e; \
     ( \
         set -euo pipefail; \
+        case "${MEMORY_HARDENING}" in \
+            0) ;; \
+            1) \
+                export BASE_CFLAGS="${BASE_CFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size"; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS} -fsanitize=bounds,object-size -fsanitize-trap=bounds,object-size" ;; \
+            *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
+        echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
         case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
         echo "============================================================"; \
         echo "TOR PGO BUILD"; \
