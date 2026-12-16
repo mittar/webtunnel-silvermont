@@ -74,19 +74,19 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 | 2026-12-03 | ALPHA / TEST / PGO | verified | XZ mismatches between different GEN and TEST commits. |
 | 2026-12-01 | RUNTIME | implemented | Read-only root filesystem with separate writable configuration and log areas and persistent Tor data. |
 
-### 2026-12-08 — additional STABLE optimization flags
+### 2026-12-16 — STABLE optimization flags
 
-| Component | Additional passes on top of `-O2` |
+| Component | Additional optimization flags on top of `-O2` |
 |---|---|
-| Tor | `-fsplit-paths`, `-fpartial-pre` |
-| OpenSSL | `-fgcse-after-reload` |
-| TCMalloc | `-fpartial-pre` |
-| Zlib-ng, Zstd | Dynamic vector cost model, predictive commoning |
-| XZ | Predictive commoning |
-| Libevent | Split paths, partial PRE |
-| glibc | Dynamic vector cost model |
+| Tor | `-fsplit-paths`, `-ftree-partial-pre`, `-fipa-cp-clone` |
+| OpenSSL | `-fgcse-after-reload`, `-fipa-cp-clone`, `-fsplit-paths`, `-ftree-partial-pre`, `-funswitch-loops`, `-fpredictive-commoning` |
+| TCMalloc | `-ftree-partial-pre`, `-fsplit-paths` |
+| zlib-ng, Zstd | `-fvect-cost-model=dynamic`, `-fpredictive-commoning`, `-fsplit-paths`, `-ftree-partial-pre` |
+| XZ | `-fpredictive-commoning`, `-fsplit-paths`, `-ftree-partial-pre`, `-floop-unroll-and-jam` |
+| Libevent | `-fsplit-paths`, `-ftree-partial-pre` |
+| glibc | `-ftree-partial-pre`, `-fsplit-paths`, `-fvect-cost-model=dynamic` |
 
-Historical configuration snapshot; these flags are not necessarily identical to the current CFLAGS.
+Explicitly configured optimization flags. Upstream build systems may append or override flags: Tor adds stronger stack protection and disables strict aliasing, OpenSSL retains effective -O2, and glibc and Zstd use object-specific exceptions. Tor additionally enables PGO-driven optimizations. Effective flags are available in optional build audits.
 
 ## 2026-11
 
