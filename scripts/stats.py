@@ -5,10 +5,10 @@ Run from C:\Work\Alpha or C:\Work\Beta:
     py .\stats.py
     # Optional: py .\stats.py --require-lto
 
-Default input:
-    alpha-test-build-logs.zip
-or:
-    beta-export-build-logs.zip
+Default input (first existing file, per instance):
+    alpha-test-build-logs.zip, then alpha-export-build-logs.zip
+    beta-test-build-logs.zip, then beta-export-build-logs.zip
+An explicit --input always overrides this selection.
 
 Output:
     alpha_pgo_statistics.zip or beta_pgo_statistics.zip
@@ -1202,8 +1202,12 @@ AUDIT_SCHEMAS = {
     'linked-libraries.tsv': ('Library', 'ExpectedPath', 'Status', 'ObservedPaths'),
     'linker-inputs.tsv': ('Path', 'MapLoad', 'MemberReference'),
 }
+AUDIT_OPTIONAL_SCHEMAS = {
+    'compiler-extra-flags.tsv': ('Component', 'Evidence', 'Location', 'Kind', 'Scope', 'Source', 'Output', 'Group', 'OrderedValues'),
+    'zlib-config.tsv': ('Option', 'Type', 'Value', 'Status'),
+}
 AUDIT_RAW = ('audit-summary.txt', 'tor-link.map', 'tor-link-trace.log',
-             'zlib-compile-commands.json', 'zstd-compile-commands.json', *AUDIT_SCHEMAS)
+             'zlib-compile-commands.json', 'zstd-compile-commands.json', *AUDIT_SCHEMAS, *AUDIT_OPTIONAL_SCHEMAS)
 
 
 def audit_csv(path, header, rows):
@@ -1211,6 +1215,33 @@ def audit_csv(path, header, rows):
         writer = csv.writer(f, quoting=csv.QUOTE_ALL)
         writer.writerow(header)
         writer.writerows(rows)
+
+
+# Source identities are recorded by the build logs themselves. Requested
+# revisions alone are not substituted for missing checkout evidence.
+SOURCE_LOGS = {**BUILD_LOGS, 'tor': 'tor-source.log',
+               'glibc': 'glibc-build.log', 'webtunnel': 'webtunnel-source.log'}
+
+
+def audit_source_revisions(archive):
+    out = {}
+    for component, name in SOURCE_LOGS.items():
+        log = read_zip_text(archive, name)
+        candidates = []
+        # Actual checkout, explicitly recorded COMMIT / BUILD-INFO, or the
+        # WebTunnel commit block. Do not infer identity from a fetch request.
+        patterns = [r'(?im)^[ \t]*(?:Actual commit|(?:[A-Z]+_)?COMMIT)[ \t]*(?::|=|[ \t])[ \t]*([0-9a-f]{40})[ \t]*$',
+                    r'(?im)^WebTunnel commit:[ \t]*(?:\r?\n[ \t]*)?([0-9a-f]{40})[ \t]*$']
+        for pattern in patterns:
+            for m in re.finditer(pattern, log):
+                candidates.append((m.group(1).lower(), name + ':' + str(log.count('\n', 0, m.start()) + 1)))
+        hashes = sorted({h for h, _ in candidates})
+        refs = sorted(set(re.findall(r'(?im)^(?:Ref|Requested ref|Requested commit/branch)\s*[:=]\s*(\S+)[ \t]*$', log)))
+        if component == 'tcmalloc':
+            refs.extend(re.findall(r'(?m)^REF[ \t]+(\S+)[ \t]*$', log))
+        out[component] = (','.join(hashes), 'OBSERVED' if len(hashes) == 1 else 'CONFLICTING_EVIDENCE' if hashes else 'NOT_OBSERVED',
+                          ','.join(sorted(set(refs))), '; '.join(sorted({loc for _, loc in candidates})))
+    return out
 
 
 def read_build_audit(archive, result, phase):
@@ -1228,20 +1259,24 @@ def read_build_audit(archive, result, phase):
     data = {'phase': phase, 'status': 'ABSENT', 'tables': {}, 'issues': [], 'inventory': []}
     if entries:
         dest.mkdir(parents=True, exist_ok=True)
+    extension_summary = archive.read(entries['audit-summary.txt']).decode('utf-8', errors='replace') if 'audit-summary.txt' in entries else ''
+    extensions_expected = bool(re.search(r'^Audit extensions: (?:2|3)$', extension_summary, re.M))
+    schemas = {**AUDIT_SCHEMAS, **AUDIT_OPTIONAL_SCHEMAS}
     for name in AUDIT_RAW:
         item = entries.get(name)
         if item is None:
-            data['inventory'].append((phase, name, 'MISSING', ''))
-            if entries: data['issues'].append(f'missing: {name}')
+            legacy_optional = name in AUDIT_OPTIONAL_SCHEMAS and not extensions_expected
+            data['inventory'].append((phase, name, 'NOT_AVAILABLE_LEGACY' if legacy_optional and entries else 'MISSING', ''))
+            if entries and not legacy_optional: data['issues'].append(f'missing: {name}')
             continue
         with archive.open(item) as src, (dest / name).open('wb') as dst:
             shutil.copyfileobj(src, dst, length=1024 * 1024)
         status = 'PRESENT' if item.file_size else 'EMPTY'
-        if name in AUDIT_SCHEMAS:
+        if name in schemas:
             try:
                 with (dest / name).open(encoding='utf-8-sig', newline='') as f:
                     reader = csv.DictReader(f, delimiter='\t', strict=True)
-                    if tuple(reader.fieldnames or ()) != AUDIT_SCHEMAS[name]:
+                    if tuple(reader.fieldnames or ()) != schemas[name]:
                         raise ValueError('unexpected header')
                     rows = list(reader)
                     if any(None in row or None in row.values() for row in rows):
@@ -1277,7 +1312,27 @@ def read_build_audit(archive, result, phase):
     if data['producer'] == 'UNSUPPORTED_FORMAT':
         data['issues'].append('unsupported audit format')
         data['status'] = 'UNSUPPORTED_FORMAT'
+    # Refine historical scope from captured commands; never rewrite raw TSVs.
+    scope_by_key = {}
+    for r in data['tables'].get('compiler-commands.tsv', []):
+        if r['Component'] != 'glibc':
+            continue
+        command = r['Command']
+        scope = ('probe/test' if re.search(r'(?<!\S)-D(?:\s+)?MODULE_NAME=testsuite(?:_internal)?(?!\S)', command)
+                 else 'auxiliary' if r['Scope'] != 'probe/test' and re.search(r'(?:^|/)support/', r['Output'])
+                 and re.search(r'(?<!\S)-D(?:\s+)?MODULE_NAME=libsupport(?!\S)', command)
+                 else None)
+        if scope:
+            key = (r['Component'], r['Evidence'], r['Location'], r['Kind'], r['Source'], r['Output'])
+            scope_by_key[key] = scope
+    for table_name in ('compiler-flags.tsv', 'compiler-commands.tsv', 'compiler-extra-flags.tsv'):
+        for r in data['tables'].get(table_name, []):
+            key = (r['Component'], r['Evidence'], r['Location'], r['Kind'], r['Source'], r['Output'])
+            if key in scope_by_key:
+                r['Scope'] = scope_by_key[key]
     data['runtime_text'] = read_zip_text(archive, 'runtime-validation.log')
+    data['zlib_text'] = read_zip_text(archive, 'zlib-build.log')
+    data['source_revisions'] = audit_source_revisions(archive)
     return data
 
 
@@ -1341,7 +1396,7 @@ def audit_producer_info(summary, present):
             **{key: fields.get(key, '') for key in (
                 'observed_compile', 'planned_compile', 'log_candidates',
                 'rejected', 'other', 'observed_outputs', 'object_inventory',
-                'object_matched', 'unresolved_responses')},
+                'object_matched', 'unresolved_responses', 'auxiliary_objects')},
         }
     return version, components
 
@@ -1350,6 +1405,8 @@ GLIBC_LINK_NAMES = (
     'libc.so', 'libc.so.6', 'libm.so', 'libm.so.6', 'libc_nonshared.a',
     'ld-linux-x86-64.so.2', 'Scrt1.o', 'crt1.o', 'crti.o', 'crtn.o',
 )
+GCC_LINK_NAMES = ('crtbeginS.o', 'crtendS.o', 'crtbegin.o', 'crtend.o', 'crtbeginT.o',
+                  'libgcc.a', 'libgcc_eh.a', 'libgcc_s.so', 'libgcc_s.so.1')
 
 
 def audit_glibc_rows(build):
@@ -1372,6 +1429,10 @@ def audit_glibc_rows(build):
             status = ('MIXED_LINK_INPUTS' if custom and other else
                       'CUSTOM_LINK_INPUT' if custom else
                       'OTHER_LINK_INPUT' if other else 'NOT_OBSERVED')
+            if name == 'crt1.o' and not paths:
+                pie_link = any(r.get('Scope') == 'final-tor' and re.search(r'(?<!\S)-pie(?!\S)', r.get('Command', '')) for r in build['tables'].get('compiler-commands.tsv', []))
+                if pie_link and any(r['Path'].rsplit('/', 1)[-1] == 'Scrt1.o' and r['MapLoad'] == '1' for r in inputs):
+                    status = 'NOT_APPLICABLE'
             yield (phase, 'link', name, status, ','.join(paths),
                    'yes' if any(r['MemberReference'] == '1' for r in matched) else 'no',
                    'linker-inputs.tsv')
@@ -1390,6 +1451,187 @@ def audit_glibc_rows(build):
                   'NOT_RESOLVED' if path == 'not' else 'NOT_AVAILABLE')
         yield (phase, 'runtime', name, status, path, '',
                'runtime-validation.log' if hit else '')
+
+
+def audit_gcc_rows(build):
+    inputs = build.get('tables', {}).get('linker-inputs.tsv')
+    pie_link = any(r.get('Scope') == 'final-tor' and re.search(r'(?<!\S)-pie(?!\S)', r.get('Command', ''))
+                   for r in build.get('tables', {}).get('compiler-commands.tsv', []))
+    loaded_names = {r['Path'].rsplit('/', 1)[-1] for r in (inputs or []) if r['MapLoad'] == '1'}
+    unused_crt_alternatives = {'crtbegin.o': 'crtbeginS.o', 'crtbeginT.o': 'crtbeginS.o', 'crtend.o': 'crtendS.o'}
+    for name in GCC_LINK_NAMES:
+        matched = [r for r in (inputs or []) if r['Path'].rsplit('/', 1)[-1] == name
+                   and (r['MapLoad'] == '1' or r['MemberReference'] == '1')]
+        paths = sorted({r['Path'] for r in matched})
+        status = ('NOT_AVAILABLE' if inputs is None else 'NOT_OBSERVED' if not paths else
+                  'GCC_TOOLCHAIN_LINK_INPUT' if all(p.startswith('/usr/lib/gcc/') for p in paths) else 'OTHER_LINK_INPUT_REVIEW')
+        if status == 'NOT_OBSERVED' and pie_link and unused_crt_alternatives.get(name) in loaded_names:
+            status = 'NOT_APPLICABLE'
+        yield (build['phase'], name, status, ','.join(paths),
+               'yes' if any(r['MemberReference'] == '1' for r in matched) else 'no' if inputs is not None else '')
+
+
+def audit_unwinder_row(build):
+    runtime = build.get('runtime_text', '')
+    def field(name):
+        match = re.search(r'^' + re.escape(name) + r' (.*)$', runtime, re.M)
+        return match[1].strip() if match else ''
+    path = field('Loaded GCC shared unwinder:')
+    sha = field('LIBGCC_SHA256')
+    verified = bool(re.fullmatch(r'[0-9a-fA-F]{64}', sha) and
+                    re.search(r'^/opt/glibc/lib/libgcc_s\.so\.1: OK$', runtime, re.M))
+    validated = bool(re.search(r'^GCC shared unwinder runtime validation: PASS$', runtime, re.M))
+    status = ('CUSTOM_RUNTIME' if path == '/opt/glibc/lib/libgcc_s.so.1' and validated else
+              'REVIEW_RUNTIME' if path else 'NOT_AVAILABLE')
+    return (build['phase'], field('GCC_VERSION'), field('GCC_SOURCE'), field('LIBGCC_SOURCE'),
+            field('LIBGCC_FILE'), sha, 'VERIFIED_BY_BUILD' if verified else 'NOT_VERIFIED',
+            path, status, 'PASS' if validated else 'NOT_CONFIRMED')
+
+
+def audit_zlib_rows(build):
+    # Prefer producer's actual CMake cache evidence; for historical logs use
+    # the cache lines already present in zlib-build.log. No default inference.
+    keys = ('ZLIB_COMPAT', 'WITH_OPTIM', 'WITH_NATIVE_INSTRUCTIONS', 'NATIVE_ARCH_OVERRIDE', 'WITH_RUNTIME_CPU_DETECTION', 'WITH_SSE2', 'WITH_SSSE3', 'WITH_SSE41', 'WITH_SSE42', 'WITH_PCLMULQDQ', 'WITH_AVX2', 'WITH_AVX2VNNI', 'WITH_AVX512', 'WITH_AVX512VNNI', 'WITH_VPCLMULQDQ', 'WITH_ALL_FALLBACKS', 'BUILD_TESTING')
+    table = build.get('tables', {}).get('zlib-config.tsv')
+    if table is not None:
+        values = {r['Option']: (r['Type'], r['Value'], r['Status']) for r in table}
+    else:
+        values = {k: (t, v, 'OBSERVED') for k, t, v in
+                  re.findall(r'^([A-Z0-9_]+):([^=\n]+)=(.*)$', build.get('zlib_text', ''), re.M) if k in keys}
+    return {k: values.get(k, ('', '', 'NOT_OBSERVED')) for k in keys}
+
+
+def audit_object_key(row):
+    """Exact identity across evidence sources; never guess missing paths."""
+    if row['Kind'] != 'compile' or not row['Source'] or not row['Output']:
+        return None
+    return (row['Component'], audit_scope(row), row['Source'], row['Output'])
+
+
+def write_extended_audit(dest, builds, table, indices, comparable):
+    missing = ('', 'NOT_OBSERVED', '', '')
+    ga, tb = (b.get('source_revisions', {}) for b in builds)
+    revision_rows = []
+    for component in SOURCE_LOGS:
+        g, t = ga.get(component, missing), tb.get(component, missing)
+        status = ('MATCH' if g[0] == t[0] else 'REVIEW_DIFFERENCE') if g[1] == t[1] == 'OBSERVED' else (
+            'CONFLICTING_EVIDENCE' if 'CONFLICTING_EVIDENCE' in (g[1], t[1]) else 'NOT_AVAILABLE')
+        revision_rows.append((component, *g, *t, status))
+    audit_csv(dest / 'source-revisions.csv',
+              ('Component', 'GENCommit', 'GENStatus', 'GENRef', 'GENEvidence', 'TESTCommit', 'TESTStatus', 'TESTRef', 'TESTEvidence', 'Comparison'), revision_rows)
+
+    objects, object_counts, finding_rows, finding_counts, multiarch, multiarch_counts = [], [], [], [], [], []
+    for b in builds:
+        phase = b['phase']
+        cmd_rows = table(b, 'compiler-flags.tsv')
+        by_loc, by_obj = {}, {}
+        unresolved = Counter()
+        for r in cmd_rows:
+            by_loc.setdefault((r['Component'], r['Location']), []).append(r)
+            if r['Kind'] != 'compile':
+                continue
+            key = audit_object_key(r)
+            if key is None:
+                unresolved[(r['Component'], audit_scope(r))] += 1
+                continue
+            by_obj.setdefault(key, []).append(r)
+        groups = sorted({key[:2] for key in by_obj} | unresolved.keys())
+        for comp, scope in groups:
+            subset = [rows for key, rows in by_obj.items() if key[:2] == (comp, scope)]
+            observed = sum(any(r['Evidence'] == 'verbose-log' for r in rows) for rows in subset)
+            planned = sum(any(r['Evidence'] == 'compile-db' for r in rows) for rows in subset)
+            both = sum({'verbose-log', 'compile-db'} <= {r['Evidence'] for r in rows} for rows in subset)
+            object_counts.append((phase, comp, scope, len(subset), observed, planned, both, sum(map(len, subset)), unresolved[(comp, scope)]))
+        for key, rows in sorted(by_obj.items()):
+            evidence = Counter(r['Evidence'] for r in rows)
+            objects.append((phase, *key, evidence['verbose-log'], evidence['compile-db'], len(rows),
+                            'REPEATED_EVIDENCE' if any(n > 1 for n in evidence.values()) else 'BOTH' if len(evidence) > 1 else 'SINGLE_SOURCE',
+                            '; '.join(sorted({r['Location'] for r in rows}))))
+
+        # Count original findings as evidence; deduplicate only exact object,
+        # finding, flag group and detail. Keep linker/unresolved findings visible.
+        fgroups = {}
+        for r in table(b, 'flag-conflicts.txt'):
+            candidates = by_loc.get((r['Component'], r['Location']), [])
+            key = audit_object_key(candidates[0]) if len(candidates) == 1 else None
+            g = (r['Component'], r['Finding'], r['Group'])
+            status = 'OBJECT' if key else 'NON_OBJECT_OR_UNRESOLVED'
+            identity = (key[1], key[2], key[3]) if key else ('', '', '')
+            # Never merge unidentified findings merely because their text agrees.
+            k = (*g, status, *identity, r['Evidence'], '' if key else r['Location'])
+            fgroups.setdefault(k, []).append(r['Location'])
+        totals = {}
+        for k, locations in sorted(fgroups.items()):
+            comp, finding, group, status, scope, source, output, detail, _ = k
+            finding_rows.append((phase, comp, finding, group, status, scope, source, output, detail, len(locations), '; '.join(sorted(set(locations)))))
+            t = totals.setdefault(k[:3], [0, set(), 0, 0])
+            t[0] += len(locations)
+            if status == 'OBJECT':
+                t[1].add((scope, source, output))
+                t[2] += 1
+            else:
+                t[3] += len(locations)
+        for (comp, finding, group), (raw, affected, unique_findings, unresolved_count) in sorted(totals.items()):
+            finding_counts.append((phase, comp, finding, group, raw, len(affected), unique_findings, unresolved_count))
+
+        # Multiarch source paths are evidence of an implementation family,
+        # not proof that the runtime resolver selects or avoids this object.
+        extras = {}
+        for r in table(b, 'compiler-extra-flags.tsv'):
+            if r['Component'] == 'glibc' and r['Kind'] == 'compile' and r['Group'].startswith('ISA:'):
+                try:
+                    values = json.loads(r['OrderedValues'])
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(values, list) and all(isinstance(v, str) for v in values):
+                    extras.setdefault((r['Evidence'], r['Location'], r['Source'], r['Output']), {})[r['Group']] = values
+        counts = {}
+        for r in cmd_rows:
+            if r['Component'] != 'glibc' or r['Kind'] != 'compile':
+                continue
+            key = (r['Evidence'], r['Location'], r['Source'], r['Output'])
+            opts = extras.get(key, {})
+            enabled = sorted(v[-1] for v in opts.values() if v and v[-1].startswith('-m') and not v[-1].startswith('-mno-'))
+            # This is deliberately a monitored list, not an exhaustive CPUID validator.
+            newer = [v for v in enabled if re.fullmatch(r'-m(?:avx[\w.]*|fma4?|f16c|bmi2?|adx|vaes|vpclmulqdq|sha|gfni|amx[\w-]*|avx10[\w.]*|apxf)', v)]
+            is_multi = bool(re.search(r'(?:^|/)multiarch/', r['Source'].replace('\\', '/')))
+            if not (is_multi or newer):
+                continue
+            scope = audit_scope(r)
+            if scope == 'probe/test':
+                classification = 'TEST_EXPLICIT_NEWER_ISA' if newer else 'TEST_MULTIARCH_SOURCE'
+            elif is_multi:
+                classification = 'MULTIARCH_EXPLICIT_NEWER_ISA' if newer else 'MULTIARCH_SOURCE'
+            else:
+                classification = 'REVIEW_NEWER_ISA_OUTSIDE_MULTIARCH'
+            multiarch.append((phase, r['Evidence'], r['Location'], audit_scope(r), r['Source'], r['Output'], classification,
+                              '; '.join(enabled), '; '.join(newer)))
+            c = counts.setdefault(classification, [0, set()]); c[0] += 1
+            if audit_object_key(r): c[1].add(audit_object_key(r))
+        for classification, (raw, unique) in sorted(counts.items()):
+            multiarch_counts.append((phase, classification, raw, len(unique)))
+
+    audit_csv(dest / 'compiler-objects.csv', ('Phase', 'Component', 'Scope', 'Source', 'Output', 'ObservedCommands', 'PlannedCommands', 'EvidenceRows', 'EvidenceStatus', 'Locations'), objects)
+    audit_csv(dest / 'compiler-object-counts.csv', ('Phase', 'Component', 'Scope', 'UniqueCapturedObjects', 'ObservedObjects', 'PlannedObjects', 'BothEvidenceObjects', 'IdentifiedCommands', 'UnidentifiedCommands'), object_counts)
+    audit_csv(dest / 'finding-objects.csv', ('Phase', 'Component', 'Finding', 'Group', 'IdentityStatus', 'Scope', 'Source', 'Output', 'Detail', 'EvidenceRows', 'Locations'), finding_rows)
+    audit_csv(dest / 'finding-object-counts.csv', ('Phase', 'Component', 'Finding', 'Group', 'EvidenceRows', 'UniqueAffectedObjects', 'UniqueObjectFindings', 'NonObjectOrUnresolvedRows'), finding_counts)
+    audit_csv(dest / 'glibc-multiarch.csv', ('Phase', 'Evidence', 'Location', 'Scope', 'Source', 'Output', 'Classification', 'ExplicitEnabledISA', 'MonitoredNewerISA'), multiarch)
+    audit_csv(dest / 'glibc-multiarch-counts.csv', ('Phase', 'Classification', 'EvidenceRows', 'UniqueCapturedObjects'), multiarch_counts)
+
+    # Preserve exact unmatched/ambiguous command identities, including real
+    # source changes; do not make a revision difference an automatic exemption.
+    a, b = indices
+    def unmatched_rows():
+        if not comparable:
+            return
+        for key in sorted(a.keys() | b.keys()):
+            g, t = a.get(key, []), b.get(key, [])
+            if len(g) == len(t) == 1:
+                continue
+            status = 'AMBIGUOUS' if len(g) > 1 or len(t) > 1 else 'GEN_ONLY' if g else 'TEST_ONLY'
+            yield (*key, status, len(g), len(t), '; '.join(r['Location'] for r in g), '; '.join(r['Location'] for r in t))
+    audit_csv(dest / 'gen-test-unmatched-commands.csv', (*AUDIT_COMMAND_KEY, 'Status', 'GENCommands', 'TESTCommands', 'GENLocations', 'TESTLocations'), unmatched_rows())
+    return revision_rows, multiarch_counts
 
 
 def write_audit_statistics(result, gen, test):
@@ -1422,7 +1664,7 @@ def write_audit_statistics(result, gen, test):
                 distributions[(phase, *group, flag, r[flag])] += 1
             # Compare exact source/output identities only. No cross-evidence
             # matching, basename guessing, or pairing unidentified objects/probes.
-            if audit_scope(r) == 'probe/test' or not r['Output'] or (r['Kind'] == 'compile' and not r['Source']):
+            if audit_scope(r) in ('probe/test', 'auxiliary') or not r['Output'] or (r['Kind'] == 'compile' and not r['Source']):
                 continue
             if r['Kind'] not in ('compile', 'link') or (r['Kind'] == 'link' and r['Scope'] != 'final-tor'):
                 continue
@@ -1493,7 +1735,7 @@ def write_audit_statistics(result, gen, test):
               pairing_coverage)
     producer_fields = ('observed_compile', 'planned_compile', 'log_candidates',
                        'rejected', 'other', 'observed_outputs', 'object_inventory',
-                       'object_matched', 'unresolved_responses')
+                       'object_matched', 'unresolved_responses', 'auxiliary_objects')
     audit_csv(dest / 'producer-coverage.csv',
               ('Phase', 'ProducerFormat', 'Component', 'ProducerStatus', *producer_fields),
               ((x['phase'], x.get('producer', x['status'] if x['status'] in ('ABSENT', 'UNREADABLE') else 'UNKNOWN_FORMAT'), comp,
@@ -1505,6 +1747,59 @@ def write_audit_statistics(result, gen, test):
               ('Phase', 'Stage', 'Library', 'Status', 'ObservedPaths', 'MemberReference', 'Evidence'),
               glibc_rows)
 
+    audit_csv(dest / 'gcc-link-provenance.csv',
+              ('Phase', 'Library', 'Status', 'ObservedPaths', 'MemberReference'),
+              (row for x in builds for row in audit_gcc_rows(x)))
+    audit_csv(dest / 'gcc-unwinder-provenance.csv',
+              ('Phase', 'GCCVersion', 'GCCSource', 'LibgccSource', 'SourceFile', 'SHA256', 'HashStatus', 'LoadedPath', 'Status', 'RuntimeValidation'),
+              (audit_unwinder_row(x) for x in builds))
+    za, zb = (audit_zlib_rows(x) for x in builds)
+    audit_csv(dest / 'zlib-configuration.csv',
+              ('Option', 'GENType', 'GENValue', 'GENStatus', 'TESTType', 'TESTValue', 'TESTStatus', 'Comparison'),
+              ((k, *za[k], *zb[k], 'MATCH' if za[k][2] == zb[k][2] == 'OBSERVED' and za[k][1] == zb[k][1]
+                else 'REVIEW_DIFFERENCE' if za[k][2] == zb[k][2] == 'OBSERVED' else 'NOT_AVAILABLE') for k in za))
+
+    # Supplementary ordered options are compared only for the same unique
+    # compiler command pairs and only when both producers captured them.
+    extra_tables = [x.get('tables', {}).get('compiler-extra-flags.tsv') for x in builds]
+    extra_available = comparable and all(t is not None for t in extra_tables)
+    extra_indices = []
+    for rows in extra_tables:
+        index = {}
+        for r in rows or []:
+            # Producer and main flags share the command location and identity.
+            key = (*audit_pair_key(r), r['Location'])
+            index.setdefault(key, {})[r['Group']] = r['OrderedValues']
+        extra_indices.append(index)
+    def extra_differences():
+        if not extra_available:
+            return
+        for key in sorted(a.keys() & b.keys()):
+            if len(a[key]) != 1 or len(b[key]) != 1:
+                continue
+            gr, tr = a[key][0], b[key][0]
+            ga, tb = (extra_indices[0].get((*key, gr['Location']), {}),
+                      extra_indices[1].get((*key, tr['Location']), {}))
+            transition = (gr['PGO_last_seen'].split('=', 1)[0] == '-fprofile-generate' and
+                          tr['PGO_last_seen'].split('=', 1)[0] == '-fprofile-use')
+            for group in sorted(ga.keys() | tb.keys()):
+                gv, tv = ga.get(group, '[]'), tb.get(group, '[]')
+                if gv == tv:
+                    continue
+                gvalues, tvalues = json.loads(gv), json.loads(tv)
+                expected = (transition and (
+                    (group in ('PGO:test-coverage', 'PGO:profile-abs-path') and not tvalues and
+                     bool(gvalues) and set(gvalues) == {'-f' + group.split(':', 1)[1]}) or
+                    (group == 'PGO:profile-correction' and not gvalues and
+                     bool(tvalues) and set(tvalues) == {'-fprofile-correction'})))
+                yield (*key, group, gv, tv, 'EXPECTED_PGO_TRANSITION' if expected else 'REVIEW_DIFFERENCE', gr['Location'], tr['Location'])
+    audit_csv(dest / 'gen-test-extra-flag-differences.csv',
+              (*AUDIT_COMMAND_KEY, 'Group', 'GEN', 'TEST', 'Classification', 'GENLocation', 'TESTLocation'), extra_differences())
+    audit_csv(dest / 'compiler-extra-flags.csv',
+              ('Phase', *AUDIT_OPTIONAL_SCHEMAS['compiler-extra-flags.tsv']),
+              ((x['phase'], *(r[k] for k in AUDIT_OPTIONAL_SCHEMAS['compiler-extra-flags.tsv']))
+               for x, rows in zip(builds, extra_tables) for r in rows or []))
+
     links = []
     for x in builds:
         rows = table(x, 'linked-libraries.tsv')
@@ -1515,6 +1810,8 @@ def write_audit_statistics(result, gen, test):
                 links[0].get(name, {}).get('ObservedPaths', ''), links[1].get(name, {}).get('ObservedPaths', ''))
                for name in sorted(links[0].keys() | links[1].keys())))
 
+    revision_rows, multiarch_counts = write_extended_audit(dest, builds, table, indices, comparable)
+
     lines = ['GEN / TEST compiler and linker audit (report only)',
              'PRESENT means audit artifacts parsed, not security or build validation PASS.',
              'compile-db = planned; verbose-log = observed command line; never add them as unique objects.',
@@ -1524,11 +1821,26 @@ def write_audit_statistics(result, gen, test):
              'Linker trace comes from the full Tor build log, not exclusively the final link.',
              'Comparison pairs only unique exact source/output + component/evidence/kind/scope identities; probes and helper links excluded.',
              'GEN/TEST comparison requires the current audit format on both sides; no path repair or guessing.',
-             'Known glibc tst-* and tcmalloc unittest targets are classified as probes/tests in derived coverage and pairing.',
+             'Known glibc tst-* and tcmalloc unittest targets are classified as probes/tests; captured libsupport objects under support/ are auxiliary and excluded from pairing.',
              'Pairing percentages measure eligible captured commands, not full compilation coverage.',
              'producer-coverage.csv retains the reported object inventory and unresolved response counts, when available.',
              'glibc-provenance.csv reports link inputs and runtime resolution separately.',
-             'Matching names do not prove source revision or profile compatibility.']
+             'Matching names do not prove source revision or profile compatibility.',
+             'Supplementary ordered flag comparison: ' + ('AVAILABLE' if extra_available else 'NOT_AVAILABLE (requires extended producer evidence on both sides)'),
+             'Zlib configuration compares recorded CMake cache values only; unrecorded options remain unknown.',
+             'GCC runtime provenance reports the recorded build validation, not a new hash calculation.',
+             'source-revisions.csv compares recorded full commit IDs; matching commits do not prove identical source trees or profile compatibility.',
+             'compiler-object-counts.csv counts unique exact captured source/output identities, not a filesystem inventory.',
+             'finding-object-counts.csv separates raw evidence rows from unique affected objects; non-object findings remain visible.',
+             'glibc-multiarch.csv identifies source paths and monitored explicit ISA flags, not actual runtime dispatch or full CPUID requirements.',
+             'glibc explicit ISA evidence: ' + '; '.join(x['phase'] + '=' + ('AVAILABLE' if 'compiler-extra-flags.tsv' in x.get('tables', {}) else 'NOT_AVAILABLE') for x in builds),
+             'gen-test-unmatched-commands.csv preserves exact unmatched and ambiguous command identities.']
+    lines.extend(('', 'Recorded source revision comparison:'))
+    for component, gc, gs, _gr, _ge, tc, ts, _tr, _te, status in revision_rows:
+        lines.append(f'  {component}: {status}; GEN={gc or gs}; TEST={tc or ts}')
+    lines.extend(('', 'glibc multiarch classification (captured objects):'))
+    for phase, classification, raw, unique in multiarch_counts:
+        lines.append(f'  {phase}: {classification}: {unique} objects; {raw} evidence rows')
     for x in builds:
         phase = x['phase']
         lines.extend(('', f'{phase}: {x["status"]}; producer format: {x.get("producer", x["status"] if x["status"] in ("ABSENT", "UNREADABLE") else "UNKNOWN_FORMAT")}'))
@@ -1560,11 +1872,11 @@ def write_audit_statistics(result, gen, test):
 
 
 def find_default_input(root: Path, instance: str) -> Path:
-    filename = "alpha-test-build-logs.zip" if instance == "alpha" else "beta-export-build-logs.zip"
-    preferred = root / filename
-    if preferred.is_file():
-        return preferred
-    raise FileNotFoundError(f"Missing: {preferred.name}.")
+    for variant in ("test", "export"):
+        candidate = root / f"{instance}-{variant}-build-logs.zip"
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"Missing: {instance}-test-build-logs.zip or {instance}-export-build-logs.zip in {root}.")
 
 
 def make_statistics(
@@ -1738,7 +2050,7 @@ def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--root", type=Path, default=Path.cwd(), help=r"working directory, typically C:\Work\Alpha or C:\Work\Beta")
     cli.add_argument("--instance", choices=("alpha", "beta"), help="defaults to the Alpha/Beta directory name")
-    cli.add_argument("--input", type=Path, help="build-log ZIP; default alpha-test-build-logs.zip or beta-export-build-logs.zip (relative to --root unless absolute)")
+    cli.add_argument("--input", type=Path, help="build-log ZIP; default <instance>-test-build-logs.zip if present, otherwise <instance>-export-build-logs.zip (relative to --root unless absolute)")
     cli.add_argument("--output", type=Path, help="output ZIP; default <root>/<instance>_pgo_statistics.zip")
     cli.add_argument("--jobs", type=int, default=min(7, os.cpu_count() or 1), help="parallel modules; max 7")
     cli.add_argument("--progress", type=int, default=100, help="progress every N opt-record files")

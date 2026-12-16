@@ -780,7 +780,7 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
             echo "ERROR: zlib-ng compile commands still contain -fno-lto" >&2; exit 1; \
         fi; \
         echo "CPU feature configuration:"; \
-        grep -E '^(ZLIB_COMPAT|WITH_OPTIM|WITH_NATIVE_INSTRUCTIONS|NATIVE_ARCH_OVERRIDE|WITH_RUNTIME_CPU_DETECTION|WITH_PCLMULQDQ|WITH_AVX2|WITH_AVX512|WITH_VPCLMULQDQ|BUILD_TESTING):' build/CMakeCache.txt; \
+        grep -E '^(ZLIB_COMPAT|WITH_OPTIM|WITH_NATIVE_INSTRUCTIONS|NATIVE_ARCH_OVERRIDE|WITH_RUNTIME_CPU_DETECTION|WITH_SSE2|WITH_SSSE3|WITH_SSE41|WITH_SSE42|WITH_PCLMULQDQ|WITH_AVX2|WITH_AVX2VNNI|WITH_AVX512|WITH_AVX512VNNI|WITH_VPCLMULQDQ|WITH_ALL_FALLBACKS|BUILD_TESTING):' build/CMakeCache.txt; \
         echo; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
@@ -2409,14 +2409,52 @@ def tsv(name, header, rows):
         w.writerows(rows)
 
 def tokenize(line):
+    # glibc emits e.g. -DSRCDIR_PATH=\"`cd .. ; pwd`\".
+    # Protect the complete macro from shlex splitting at shell operators;
+    # the unevaluated shell expression remains visible in the evidence.
+    line = re.sub(r'(?<!\S)-D[A-Za-z_]\w*=\\"`[^`]*`[^\s]*?\\"(?=\s|$)',
+                  lambda m: shlex.quote(m.group().replace(r'\"', '"')), line)
     try:
         return shlex.split(line, posix=True)
     except ValueError:
         return []
 
+# Recover only complete, recognizable glibc compile commands interleaved
+# after an ar/ld diagnostic. Never evaluate shell text or infer missing flags.
+def recover_glibc_command(line):
+    if not re.match(r'^(?:ar:\s*|(?:\S*/)?(?:[\w.-]+-)?ld(?:\.bfd|\.gold|\.lld)?:\s*)', line):
+        return None
+    for hit in re.finditer(r'(?<=[\s)])(?:[\w./+-]*?(?:gcc|g\+\+|cc|c\+\+)(?:-\d+(?:\.\d+)*)?)(?=\s)', line):
+        candidate = line[hit.start():]
+        args = tokenize(candidate)
+        if not args or not compiler.fullmatch(args[0]):
+            continue
+        if '-c' not in args or args.count('-o') != 1 or args.count('-MT') != 1:
+            continue
+        oi, mi = args.index('-o'), args.index('-MT')
+        if oi+1 >= len(args) or mi+1 >= len(args):
+            continue
+        out = args[oi+1]
+        if (not out.startswith('/build-glibc/') or
+                not re.search(r'\.(?:o|os|oS|op)$', out) or
+                args[mi+1] != out or
+                not any(source.search(a) and not a.startswith('-') for a in args[1:oi])):
+            continue
+        # The recorded commands end at their matching dependency target.
+        # Reject any trailing mixed diagnostic or incomplete command.
+        if mi+2 != len(args):
+            continue
+        return candidate, line[:hit.start()]
+    return None
+
+def is_testsuite(args):
+    modules = {'MODULE_NAME=testsuite', 'MODULE_NAME=testsuite_internal'}
+    return (any(a.startswith('-D') and a[2:] in modules for a in args) or
+            any(a == '-D' and b in modules for a,b in zip(args,args[1:])))
+
 # A compiler command can span lines. Automake's trailing &&\ ends the
 # compiler invocation, not the argument list: the following mv is a new command.
-def command_lines(text):
+def command_lines(text, comp, issues):
     pending = ''
     start = 0
     for n, raw in enumerate(text.splitlines(), 1):
@@ -2428,7 +2466,11 @@ def command_lines(text):
                 line = line.split(':', 2)[2].strip()
             first = line.split(None, 1)[0] if line else ''
             if not compiler.fullmatch(first):
-                continue
+                recovered = recover_glibc_command(line) if comp == 'glibc' else None
+                if recovered is None:
+                    continue
+                line, prefix = recovered
+                issues.append((comp, f'glibc-build.log:{n}', 'RECOVERED_INTERLEAVED_COMMAND', 'parser', prefix))
         line = pending + line
         if re.search(r'(?:&&|\|\||;)\s*\\$', line):
             yield start, re.sub(r'(?:&&|\|\||;)\s*\\$', '', line).rstrip()
@@ -2469,6 +2511,47 @@ def expand_response(args, comp, loc, issues):
         return expanded
     return expand(args, set())
 
+def extra_flag_groups(args):
+    groups = {}
+    def add(key, arg):
+        groups.setdefault(key, []).append(arg)
+    for i, a in enumerate(args):
+        if a.startswith('-m') and not a.startswith(('-march=', '-mtune=')):
+            add('ISA:' + a[2:].removeprefix('no-').split('=', 1)[0], a)
+        elif re.fullmatch(r'-f(?:no-)?(?:profile-correction|profile-abs-path|test-coverage|branch-probabilities|profile-values|profile-reorder-functions)(?:=.*)?', a):
+            add('PGO:' + a[2:].removeprefix('no-').split('=', 1)[0], a)
+        elif re.match(r'-f(?:no-)?(?:ipa-|tree-|vect-|split-paths|predictive-commoning|gcse|unswitch-loops|peel-loops|unroll-|merge-|semantic-interposition|plt$|omit-frame-pointer|partial-pre|inline-|loop-|reorder-|align-|schedule-|web$|rename-registers|tracer$)', a):
+            add('Optimization:' + a[2:].removeprefix('no-').split('=', 1)[0], a)
+        elif a in ('-fpie', '-fPIE', '-fno-pie', '-fno-PIE', '-fpic', '-fPIC', '-fno-pic', '-fno-PIC'):
+            add('CodeModel', a)
+        elif a in ('-pie', '-no-pie', '-static-pie'):
+            add('PIE', a)
+        elif a in ('-static-libgcc', '-shared-libgcc'):
+            add('LibgccLinkMode', a)
+        elif a.startswith('-Wl,'):
+            parts = a[4:].split(',')
+            j = 0
+            while j < len(parts):
+                p = parts[j]
+                if p in ('-z', '-rpath', '--rpath', '-R', '--dynamic-linker', '-dynamic-linker') and j + 1 < len(parts):
+                    value = parts[j+1]
+                    if p == '-z':
+                        add('LinkerZ:' + {'norelro':'relro', 'lazy':'now', 'execstack':'noexecstack'}.get(value, value), p + ',' + value)
+                    elif p in ('--dynamic-linker', '-dynamic-linker'):
+                        add('LinkerInterpreter', value)
+                    else:
+                        add('LinkerRpath', value)
+                    j += 2
+                    continue
+                if p.startswith(('--dynamic-linker=', '-dynamic-linker=')):
+                    add('LinkerInterpreter', p.split('=', 1)[1])
+                elif p.startswith(('-rpath=', '--rpath=')):
+                    add('LinkerRpath', p.split('=', 1)[1])
+                elif p in ('--enable-new-dtags', '--disable-new-dtags'):
+                    add('LinkerDtags', p)
+                j += 1
+    return groups
+
 def flag_groups(args):
     groups = {}
     def add(key, arg):
@@ -2498,7 +2581,7 @@ def normalized(k, a):
     if k == 'pgo': return a.split('=')[0]
     return a
 
-rows, issues, commands, summaries = [], [], [], []
+rows, issues, commands, summaries, extra_rows = [], [], [], [], []
 for comp in components:
     db = audit / f'{comp}-compile-commands.json'
     entries = []
@@ -2511,7 +2594,7 @@ for comp in components:
     candidates = 0
     other_commands = 0
     if logfile.is_file():
-        for n, line in command_lines(logfile.read_text(errors='replace')):
+        for n, line in command_lines(logfile.read_text(errors='replace'), comp, issues):
             candidates += 1
             loc = f'{logfile.name}:{n}'
             args = tokenize(line)
@@ -2559,6 +2642,10 @@ for comp in components:
             continue
         # Keep test/auxiliary commands identifiable, without guessing their expected flags.
         scope = 'probe/test' if re.search(r'(^|[/_.-])(conftest|tests?|regress|fuzz|benchmark|bench)([/_.-]|$)', src+' '+out, re.I) else 'build'
+        if comp == 'glibc' and is_testsuite(args):
+            scope = 'probe/test'
+        elif comp == 'glibc' and '-DMODULE_NAME=libsupport' in args and re.search(r'(?:^|/)support/', out):
+            scope = 'auxiliary'
         if kind == 'link' and comp == 'tor' and re.search(r'(?:^|/)src/app/(?:\.libs/)?tor$', out): scope = 'final-tor'
         identity = (origin, *args)
         if identity in seen: continue
@@ -2572,12 +2659,14 @@ for comp in components:
             observed_objects.add(posixpath.normpath(out.removeprefix('/build-tor/') if comp == 'tor' else out))
         # Keep the actual logged command; flags below include resolved responses.
         commands.append((comp, origin, loc, kind, scope, src, out, shlex.join(raw_args)))
+        for group, values in sorted(extra_flag_groups(args).items()):
+            extra_rows.append((comp, origin, loc, kind, scope, src, out, group, json.dumps(values, separators=(',', ':'))))
         rows.append((comp, origin, loc, kind, scope, src, out, *[last.get(k, '') for k in ('O','-march','-mtune','lto','pgo','-fprofile-dir','-fprofile-update','ssp','clash','cf','init','fortify','export')]))
         for k, values in groups.items():
             if len(set(normalized(k,a) for a in values)) > 1:
                 finding = 'ORDERED_FLAGS'
                 # Explicit, narrow exceptions: report the override, not a defect.
-                if k == 'ssp' and comp == 'tor' and kind == 'compile' and values[0] == '-fstack-protector-strong' and values[-1] == '-fstack-protector-all' and set(values) <= {'-fstack-protector-strong', '-fstack-protector-all'}:
+                if k == 'ssp' and comp == 'tor' and kind in ('compile', 'link') and values[0] == '-fstack-protector-strong' and values[-1] == '-fstack-protector-all' and set(values) <= {'-fstack-protector-strong', '-fstack-protector-all'}:
                     finding = 'EXPECTED_OVERRIDE'
                 elif k == 'O' and comp == 'openssl' and values[-1] == '-O2' and set(values) <= {'-O2', '-O3'}:
                     finding = 'EXPECTED_OVERRIDE'
@@ -2613,6 +2702,15 @@ for comp in components:
         tree = Path('/build-tor')
         if (tree / 'src').is_dir():
             inventory = {p.relative_to(tree).as_posix() for p in (tree / 'src').rglob('*.o') if p.is_file() and '.ltrans' not in p.name}
+    # Debug extraction produces a temporary object from an existing object,
+    # not a new compiler invocation. Exclude only the known suffix with a
+    # corresponding base object in the same inventory; keep explicit evidence.
+    auxiliary = {p for p in inventory if p.endswith('.debug.temp.o')
+                 and p.removesuffix('.debug.temp.o') in inventory
+                 and p not in observed_objects}
+    for path in sorted(auxiliary):
+        issues.append((comp, path, 'AUXILIARY_OBJECT', 'coverage', 'Detached debug temporary object; excluded from compiler coverage'))
+    inventory -= auxiliary
     missing = inventory - observed_objects
     for path in sorted(missing):
         issues.append((comp, path, 'OBJECT_WITHOUT_COMMAND', 'coverage', 'Object in Tor build tree not matched to observed command'))
@@ -2621,7 +2719,8 @@ for comp in components:
                 f'log_candidates={candidates}; rejected={rejected}; other={other_commands}; '
                 f'observed_outputs={len(observed_objects)}; '
                 f'object_inventory={len(inventory) if inventory else "unavailable"}; '
-                f'object_matched={len(inventory & observed_objects) if inventory else "unknown"}')
+                f'object_matched={len(inventory & observed_objects) if inventory else "unknown"}; '
+                f'auxiliary_objects={len(auxiliary) if comp == "tor" else "unavailable"}')
     unresolved = sum(1 for c, _loc, finding, _group, _detail in issues if c == comp and finding == 'RESPONSE_UNRESOLVED')
     evidence += f'; unresolved_responses={unresolved}'
     status = ('PARTIAL' if rejected or missing or unresolved else 'OBJECTS_MATCHED' if inventory else
@@ -2631,8 +2730,21 @@ for comp in components:
 
 tsv('compiler-flags.tsv', ['Component','Evidence','Location','Kind','Scope','Source','Output','Optimization','March','Mtune','LTO','PGO_last_seen','ProfileDir','ProfileUpdate','StackProtector','StackClash','CFProtection','AutoVarInit','Fortify','Export'], rows)
 tsv('compiler-commands.tsv',['Component','Evidence','Location','Kind','Scope','Source','Output','Command'],commands)
+tsv('compiler-extra-flags.tsv',['Component','Evidence','Location','Kind','Scope','Source','Output','Group','OrderedValues'],extra_rows)
 tsv('flag-conflicts.txt',['Component','Location','Finding','Group','Evidence'],issues)
 tsv('compiler-summary.tsv',['Component','CompileCommands','LinkCommands','Evidence','Status'],summaries)
+
+# Record the actual CMake cache evidence.
+# Missing cache options are not interpreted as OFF.
+cache_names = ('ZLIB_COMPAT', 'WITH_OPTIM', 'WITH_NATIVE_INSTRUCTIONS', 'NATIVE_ARCH_OVERRIDE', 'WITH_RUNTIME_CPU_DETECTION', 'WITH_SSE2', 'WITH_SSSE3', 'WITH_SSE41', 'WITH_SSE42', 'WITH_PCLMULQDQ', 'WITH_AVX2', 'WITH_AVX2VNNI', 'WITH_AVX512', 'WITH_AVX512VNNI', 'WITH_VPCLMULQDQ', 'WITH_ALL_FALLBACKS', 'BUILD_TESTING')
+zlib_log = root / 'zlib-build.log'
+cache = {}
+if zlib_log.is_file():
+    for key, typ, val in re.findall(r'^([A-Z0-9_]+):([^=\n]+)=(.*)$', zlib_log.read_text(errors='replace'), re.M):
+        if key in cache_names:
+            cache[key] = (typ, val)
+tsv('zlib-config.tsv', ['Option','Type','Value','Status'],
+    [(key, *cache.get(key, ('','')), 'OBSERVED' if key in cache else 'NOT_OBSERVED') for key in cache_names])
 
 # Distinguish archive members actually selected from files merely opened by ld.
 mapfile = audit / 'tor-link.map'
@@ -2660,7 +2772,10 @@ for name in ('libc.so', 'libc.so.6', 'libm.so', 'libm.so.6', 'libc_nonshared.a',
     observed = sorted(p for p in loaded | member_paths if Path(p).name == name)
     custom = f'/opt/glibc/lib/{name}'
     if not observed:
-        status = 'NOT_OBSERVED'
+        status = ('NOT_APPLICABLE' if name == 'crt1.o' and
+                  any(Path(p).name == 'Scrt1.o' for p in loaded) and
+                  any(r[4] == 'final-tor' and '-pie' in shlex.split(r[7]) for r in commands)
+                  else 'NOT_OBSERVED')
     elif all(p == custom for p in observed):
         status = 'CUSTOM_LINK_INPUT'
     elif any(p == custom for p in observed):
@@ -2670,10 +2785,27 @@ for name in ('libc.so', 'libc.so.6', 'libm.so', 'libm.so.6', 'libc_nonshared.a',
     if any(p in member_paths for p in observed):
         status += '+MEMBER_REFERENCED'
     linkrows.append((f'glibc-link:{name}', custom, status, ','.join(observed)))
+# GCC's startup objects and static unwinder are distinct from glibc CRT.
+# Only mark unused non-PIE/static variants inapplicable if the final
+# PIE link and its corresponding S startup objects are actually observed.
+pie_link = any(r[4] == 'final-tor' and '-pie' in shlex.split(r[7]) for r in commands)
+loaded_names = {Path(p).name for p in loaded}
+unused_crt_alternatives = {'crtbegin.o': 'crtbeginS.o', 'crtbeginT.o': 'crtbeginS.o', 'crtend.o': 'crtendS.o'}
+for name in ('crtbeginS.o', 'crtendS.o', 'crtbegin.o', 'crtend.o', 'crtbeginT.o', 'libgcc.a', 'libgcc_eh.a', 'libgcc_s.so', 'libgcc_s.so.1'):
+    observed = sorted(p for p in loaded | member_paths if Path(p).name == name)
+    status = ('GCC_TOOLCHAIN_LINK_INPUT' if observed and all(p.startswith('/usr/lib/gcc/') for p in observed)
+              else 'OTHER_LINK_INPUT_REVIEW' if observed else
+              'NOT_APPLICABLE' if pie_link and unused_crt_alternatives.get(name) in loaded_names else 'NOT_OBSERVED')
+    if any(p in member_paths for p in observed):
+        status += '+MEMBER_REFERENCED'
+    linkrows.append((f'gcc-link:{name}', '', status, ','.join(observed)))
 tsv('linked-libraries.tsv',['Library','ExpectedPath','Status','ObservedPaths'],linkrows)
 tsv('linker-inputs.tsv',['Path','MapLoad','MemberReference'],[(p,int(p in loaded),int(p in member_paths)) for p in sorted(loaded | member_paths)])
 with (audit / 'audit-summary.txt').open('w') as f:
     f.write(f'Phase: {phase}\nReport-only; no policy failures.\n')
+    f.write('Audit extensions: 3\n')
+    f.write('Complete interleaved glibc commands recovered from ar/ld diagnostics are explicitly reported; testsuite macros identify test scope.\n')
+    f.write('Supplementary flags preserve ordered explicit options; auxiliary objects are reported separately.\n')
     f.write('Verbose logs are observed command lines; CMake databases describe planned commands. Counts include both evidence sources, not unique translation units.\n')
     f.write('Baseline deviations and ordered flags are review items, not proven defects. EXPECTED_OVERRIDE is a known project override; GLIBC_REVIEW_EXCEPTION and ASSEMBLY_OVERRIDE require context.\n')
     f.write('Object coverage: actual Tor src/*.o inventory where available; other components have observed commands only, not verified coverage. Unparsed commands and unmatched objects are reported.\n')
@@ -3245,8 +3377,16 @@ RUN if [ -f /build-logs/audit/linked-libraries.tsv ]; then \
                     printf "glibc-runtime:%s\t%s\t%s\t%s\n", n, expected, status, paths[n]; \
                 } \
             }' /build-logs/runtime-validation.log >> /build-logs/audit/linked-libraries.tsv; \
+        awk ' \
+            /^Loaded GCC shared unwinder:/ { path=$NF } \
+            /^GCC shared unwinder runtime validation: PASS$/ { validated=1 } \
+            END { \
+                expected="/opt/glibc/lib/libgcc_s.so.1"; \
+                status=(validated && path==expected ? "CUSTOM_RUNTIME" : (path=="" ? "NOT_OBSERVED" : "OTHER_RUNTIME_REVIEW")); \
+                printf "gcc-runtime:libgcc_s.so.1\t%s\t%s\t%s\n", expected, status, path; \
+            }' /build-logs/runtime-validation.log >> /build-logs/audit/linked-libraries.tsv; \
         { printf '\nRuntime glibc evidence (separate from link-time inputs):\n'; \
-          grep '^glibc-runtime:' /build-logs/audit/linked-libraries.tsv || true; \
+          grep -E '^(glibc|gcc)-runtime:' /build-logs/audit/linked-libraries.tsv || true; \
           printf 'Loader resolution and full validation: runtime-validation.log\n'; \
         } >> /build-logs/audit/audit-summary.txt; \
     fi

@@ -195,6 +195,8 @@ For the supplied public Stable archive, use `PGO_EXPECTED_PROFILE_COUNT=376`.
 
 The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching Alpha/Beta full-PGO GEN and profile-use logs with `stats.py` as described in [PGO.md](PGO.md). For Stable, inspect the raw audit in `beta-stable-build-logs.zip`; the full `stats.py` analysis requires optimizer archives for all seven GCC-PGO components.
 
+The extended audit preserves ordered explicit ISA, optimization and linker options in `compiler-extra-flags.tsv` and observed zlib-ng CMake cache values in `zlib-config.tsv`. It records complete glibc commands recovered from interleaved `ar`/linker diagnostics, distinguishes test and support scopes, and excludes only identified detached-debug temporary objects from compiler-object coverage. Expected Tor stack-protector overrides are reported rather than removed. Link-time GCC startup objects and static archives, PIE alternatives, and the actual runtime GCC shared unwinder are tracked separately. Unobserved values are not assumed to be disabled. These changes do not alter compilation flags or diagnostic switches.
+
 #### Tor debug-symbol configuration
 
 | Value | Configuration |
