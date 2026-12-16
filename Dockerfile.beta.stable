@@ -731,8 +731,8 @@ RUN set -euo pipefail; \
 # ============================================================
 # CUSTOM ZLIB-NG 2.3.x BRANCH (ZLIB_COMPAT; TRACKING LATEST COMMIT)
 #
-# Build a private static libz.a for LTO integration into Tor. Keep generic code
-# Silvermont-safe and use runtime dispatch for architecture-specific SIMD variants.
+# Build a private static libz.a for LTO integration into Tor. Select the same
+# fixed Silvermont SIMD paths as GEN/TEST/EXPORT, without library PGO.
 # Build-time helpers use Debian Sid's libc; the production Tor ELF uses the custom
 # glibc 2.44 loader.
 # ============================================================
@@ -788,7 +788,7 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
         echo "CUSTOM ZLIB-NG BUILD (ZLIB_COMPAT)"; \
         echo "============================================================"; \
         echo "Ref     : ${ZLIB_REF}"; \
-        echo "Target  : x86_64 / Silvermont baseline + runtime CPU dispatch"; \
+        echo "Target  : x86_64 / Silvermont, SSSE3, SSE4.2, PCLMULQDQ"; \
         echo "Prefix  : ${ZLIB_PREFIX}"; \
         echo "CFLAGS  : ${ZLIB_CFLAGS} ${OPT_RECORD_FLAG}"; \
         echo "LDFLAGS : ${ZLIB_LDFLAGS} ${OPT_RECORD_FLAG}"; \
@@ -819,12 +819,17 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
             -DBUILD_SHARED_LIBS=OFF \
             -DZLIB_COMPAT=ON \
             -DWITH_OPTIM=ON \
-            -DWITH_NATIVE_INSTRUCTIONS=OFF \
-            -DWITH_RUNTIME_CPU_DETECTION=ON \
+            -DWITH_NATIVE_INSTRUCTIONS=ON \
+            -DNATIVE_ARCH_OVERRIDE="-march=silvermont -maes -mpclmul" \
+            -DWITH_RUNTIME_CPU_DETECTION=OFF \
             -DWITH_SSSE3=ON \
             -DWITH_SSE41=ON \
             -DWITH_SSE42=ON \
             -DWITH_PCLMULQDQ=ON \
+            -DWITH_AVX2=OFF \
+            -DWITH_AVX512=OFF \
+            -DWITH_AVX512VNNI=OFF \
+            -DWITH_VPCLMULQDQ=OFF \
             -DBUILD_TESTING="${ZLIB_BUILD_TESTING}" \
             -DWITH_GTEST=OFF \
             -DINSTALL_UTILS=OFF; \
@@ -832,6 +837,9 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
         test -s build/compile_commands.json; \
         if ! grep -q -- '-flto=auto' build/compile_commands.json; then \
             echo "ERROR: zlib-ng compile commands lost -flto=auto" >&2; exit 1; \
+        fi; \
+        if grep -q -- '-fno-lto' build/compile_commands.json; then \
+            echo "ERROR: zlib-ng compile commands still contain -fno-lto" >&2; exit 1; \
         fi; \
         echo "CPU feature configuration:"; \
         grep -E '^(ZLIB_COMPAT|WITH_OPTIM|WITH_NATIVE_INSTRUCTIONS|NATIVE_ARCH_OVERRIDE|WITH_RUNTIME_CPU_DETECTION|WITH_SSSE3|WITH_SSE41|WITH_SSE42|WITH_PCLMULQDQ|WITH_AVX2|WITH_AVX512|WITH_AVX512VNNI|WITH_VPCLMULQDQ|BUILD_TESTING):' build/CMakeCache.txt; \
@@ -879,7 +887,7 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
             echo "API ZLIB_COMPAT"; \
             echo "CPU silvermont"; \
             echo "PCLMULQDQ ON"; \
-            echo "RUNTIME_CPU_DETECTION ON"; \
+            echo "RUNTIME_CPU_DETECTION OFF"; \
             echo "LINKAGE STATIC_IN_TOR"; \
             echo "ARCHIVE libz.a"; \
             echo "CFLAGS ${ZLIB_CFLAGS} ${OPT_RECORD_FLAG}"; \
