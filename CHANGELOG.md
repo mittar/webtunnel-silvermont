@@ -88,7 +88,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 | Libevent | `-fsplit-paths`, `-ftree-partial-pre` |
 | glibc | `-ftree-partial-pre`, `-fsplit-paths`, `-fvect-cost-model=dynamic` |
 
-Explicitly configured optimization flags. Upstream build systems may append or override flags: Tor adds stronger stack protection and disables strict aliasing, OpenSSL retains effective -O2, and glibc and Zstd use object-specific exceptions. Tor additionally enables PGO-driven optimizations. Effective flags are available in optional build audits.
+Explicitly configured optimization flags. Upstream build systems may append or override flags: Tor adds stronger stack protection, Tor and Libevent use `-fno-strict-aliasing`, OpenSSL retains effective -O2, and glibc and Zstd use object-specific exceptions. Tor additionally enables PGO-driven optimizations. Effective flags are available in optional build audits.
 
 Experimental Tor LTO locality (`-fipa-reorder-for-locality`) is enabled only with `LOCALITY=1` in final builds.
 
@@ -115,7 +115,7 @@ Experimental Tor LTO locality (`-fipa-reorder-for-locality`) is enabled only wit
 | glibc fortification | `--enable-fortify-source=3` | glibc |
 | glibc immediate binding | `--enable-bind-now` | glibc |
 
-Configured and observed hardening flags. Upstream overrides, assembly and object-specific exceptions apply. Tor and Libevent additionally use `-fno-strict-aliasing`. Compiler control-flow protection flags do not imply active hardware CET protection.
+Hardening flags verified against build logs. Component-specific overrides and assembly exceptions apply. CET enforcement requires compatible hardware and OS support.
 
 ## 2026-11
 
