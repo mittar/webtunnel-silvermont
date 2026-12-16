@@ -74,7 +74,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 | 2026-12-03 | ALPHA / TEST / PGO | verified | XZ mismatches between different GEN and TEST commits. |
 | 2026-12-01 | RUNTIME | implemented | Read-only root filesystem with separate writable configuration and log areas and persistent Tor data. |
 
-### 2026-12-16 — STABLE optimization flags
+### 2026-12-16 — Common optimization flags
 
 | Component | Additional optimization flags on top of `-O2` |
 |---|---|
