@@ -17,19 +17,19 @@
 # ARG TOR_REF=maint-0.4.9
 # ARG TOR_COMMIT=f4b87fa3a9c74c3e3aacc0dec8aae4be35445130
 # ==========================================
-# Upstream source selection: OpenSSL and Libevent use fixed release tags; glibc
-# follows the maintained 2.44 branch. gperftools, zlib-ng, XZ and Zstd track the
-# current HEAD of their *_REF branches. Builders record the checked-out commits.
-ARG OPENSSL_REF=openssl-4.1.1
-ARG OPENSSL_COMMIT=openssl-4.1.1
-ARG LIBEVENT_REF=release-2.1.13-stable
-ARG LIBEVENT_COMMIT=release-2.1.13-stable
-ARG GLIBC_REF=release/2.44/master
-ARG GLIBC_COMMIT=release/2.44/master
-ARG ZLIB_REF=2.3.x
-ARG XZ_REF=v5.8
-ARG ZSTD_REF=release
-ARG GPERFTOOLS_REF=gperftools-2-19-stable
+# Custom libraries and WebTunnel select the highest stable release tag by default,
+# except glibc, which follows the maintained branch of the latest released series.
+# Builders record the resolved source refs and checked-out commits. Tor remains pinned.
+ARG OPENSSL_REF=latest-stable
+ARG OPENSSL_COMMIT=${OPENSSL_REF}
+ARG LIBEVENT_REF=latest-stable
+ARG LIBEVENT_COMMIT=${LIBEVENT_REF}
+ARG GLIBC_REF=latest-stable-branch
+ARG GLIBC_COMMIT=${GLIBC_REF}
+ARG ZLIB_REF=latest-stable
+ARG XZ_REF=latest-stable
+ARG ZSTD_REF=latest-stable
+ARG GPERFTOOLS_REF=latest-stable
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
 ARG TOR_DEBUG_SYMBOLS=0
 ARG PGO_OPT_RECORD=0
@@ -138,10 +138,17 @@ RUN set -euo pipefail; \
     git init openssl; \
     cd openssl; \
     git remote add origin https://github.com/openssl/openssl.git; \
+    if [ "${OPENSSL_COMMIT}" = "latest-stable" ]; then \
+        OPENSSL_COMMIT="$(git ls-remote --tags --refs origin | \
+            awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^openssl-[0-9]+\.[0-9]+\.[0-9]+$/) print $2}' | \
+            LC_ALL=C sort -V | tail -n 1)"; \
+        if [ -z "${OPENSSL_COMMIT}" ]; then echo "ERROR: no stable release tag found (OPENSSL_COMMIT)" >&2; exit 1; fi; \
+    fi; \
     git fetch --depth=1 origin "refs/tags/${OPENSSL_COMMIT}:refs/tags/${OPENSSL_COMMIT}"; \
     FETCHED_COMMIT="$(git rev-parse "refs/tags/${OPENSSL_COMMIT}^{commit}")"; \
     git -c advice.detachedHead=false checkout --detach "${FETCHED_COMMIT}"; \
-    test "$(git rev-parse HEAD)" = "${FETCHED_COMMIT}"
+    test "$(git rev-parse HEAD)" = "${FETCHED_COMMIT}"; \
+    printf '%s\n' "${OPENSSL_COMMIT}" > /build-openssl/release-tag
 
 # Conservative Tor 0.4.9 OpenSSL trim: remove only clearly unused protocol/algorithm
 # families. Keep Tor-facing TLS/crypto intact: AES, ChaCha20/Poly1305, RSA, DH,
@@ -172,6 +179,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
         echo "============================================================"; \
         echo "CUSTOM OPENSSL BUILD"; \
         echo "============================================================"; \
+        OPENSSL_COMMIT="$(cat /build-openssl/release-tag)"; \
         echo "Ref     : ${OPENSSL_REF}"; \
         echo "Release tag : ${OPENSSL_COMMIT}"; \
         echo "Target  : linux-x86_64 / Silvermont + PCLMULQDQ"; \
@@ -284,10 +292,10 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
         test -r "${OPENSSL_VERSION_HEADER}"; \
         OPENSSL_ACTUAL="$(sed -nE 's/^[[:space:]]*#[[:space:]]*define[[:space:]]+OPENSSL_VERSION_STR[[:space:]]+"([^"]+)".*/\1/p' "${OPENSSL_VERSION_HEADER}" | sed -n '1p')"; \
         if [ -z "${OPENSSL_ACTUAL}" ]; then echo "ERROR: cannot extract OPENSSL_VERSION_STR from ${OPENSSL_VERSION_HEADER}" >&2; exit 1; fi; \
-        case "${OPENSSL_ACTUAL}" in 4.1.*) ;; *) echo "ERROR: expected OpenSSL 4.1.x from ${OPENSSL_REF}, got ${OPENSSL_ACTUAL}" >&2; exit 1 ;; esac; \
+        if [ "${OPENSSL_ACTUAL}" != "${OPENSSL_COMMIT#openssl-}" ]; then echo "ERROR: expected OpenSSL ${OPENSSL_COMMIT#openssl-}, got ${OPENSSL_ACTUAL}" >&2; exit 1; fi; \
         { \
             echo "OpenSSL ${OPENSSL_ACTUAL}"; \
-            echo "REF ${OPENSSL_REF}"; \
+            echo "REF ${OPENSSL_COMMIT}"; \
             echo "COMMIT ${OPENSSL_RESOLVED_COMMIT}"; \
             echo "CPU silvermont"; \
             echo "LINKAGE STATIC_IN_TOR"; \
@@ -389,11 +397,20 @@ RUN TCMALLOC_TESTS="${TCMALLOC_RUN_TESTS:-${TESTS}}"; LOG=/tmp/tcmalloc-build.lo
             AUTO_VAR_INIT_WERROR="-Werror=trivial-auto-var-init"; \
             AUTO_VAR_INIT_WERROR_STATE=enabled; \
         fi; \
-        git clone --depth=1 --single-branch --branch "${GPERFTOOLS_REF}" \
-            https://github.com/gperftools/gperftools.git source; \
+        git init source; \
         cd source; \
-        COMMIT="$(git rev-parse HEAD)"; \
-        echo "gperftools branch tip: ${GPERFTOOLS_REF} @ ${COMMIT}"; \
+        git remote add origin https://github.com/gperftools/gperftools.git; \
+        if [ "${GPERFTOOLS_REF}" = "latest-stable" ]; then \
+            GPERFTOOLS_REF="$(git ls-remote --tags --refs origin | \
+                awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^gperftools-[0-9]+\.[0-9]+(\.[0-9]+)?$/) print $2}' | \
+                LC_ALL=C sort -V | tail -n 1)"; \
+            if [ -z "${GPERFTOOLS_REF}" ]; then echo "ERROR: no stable release tag found (GPERFTOOLS_REF)" >&2; exit 1; fi; \
+        fi; \
+        git fetch --depth=1 origin "refs/tags/${GPERFTOOLS_REF}:refs/tags/${GPERFTOOLS_REF}"; \
+        COMMIT="$(git rev-parse "refs/tags/${GPERFTOOLS_REF}^{commit}")"; \
+        git -c advice.detachedHead=false checkout --detach "${COMMIT}"; \
+        test "$(git rev-parse HEAD)" = "${COMMIT}"; \
+        echo "Release tag : ${GPERFTOOLS_REF} @ ${COMMIT}"; \
         ./autogen.sh; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         OPT_RECORD_FLAG=""; [ "${PGO_OPT_RECORD}" = "1" ] && OPT_RECORD_FLAG="-fsave-optimization-record"; \
@@ -574,23 +591,49 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
                    https://github.com/gnutools/glibc.git \
                    https://gitlab.com/gnutools/glibc.git; do \
             echo "Trying glibc source: ${URL}"; \
-            if git clone --depth=1 --branch "${GLIBC_REF}" "${URL}" glibc; then \
-                if git -C glibc fetch --depth=1 origin "refs/heads/${GLIBC_COMMIT}:refs/remotes/origin/${GLIBC_COMMIT}" && \
-                   git -C glibc -c advice.detachedHead=false checkout --detach "refs/remotes/origin/${GLIBC_COMMIT}" && \
-                   [ "$(git -C glibc rev-parse HEAD)" = "$(git -C glibc rev-parse "refs/remotes/origin/${GLIBC_COMMIT}")" ]; then \
-                    GLIBC_SOURCE="${URL}"; \
-                    break; \
+            GLIBC_SELECTED_REF="${GLIBC_COMMIT}"; \
+            if [ "${GLIBC_SELECTED_REF}" = "latest-stable-branch" ]; then \
+                if ! GLIBC_RELEASE_TAG="$(git ls-remote --tags --refs "${URL}" | \
+                    awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^glibc-[0-9]+\.[0-9]+$/) print $2}' | \
+                    LC_ALL=C sort -V | tail -n 1)"; then \
+                    echo "WARNING: unable to list glibc release tags from ${URL}" >&2; \
+                    continue; \
                 fi; \
+                if [ -z "${GLIBC_RELEASE_TAG}" ]; then \
+                    echo "WARNING: no stable glibc release tag found at ${URL}" >&2; \
+                    continue; \
+                fi; \
+                GLIBC_SELECTED_REF="release/${GLIBC_RELEASE_TAG#glibc-}/master"; \
+                echo "Latest release tag: ${GLIBC_RELEASE_TAG}"; \
+            fi; \
+            case "${GLIBC_SELECTED_REF}" in \
+                release/*/master) \
+                    GLIBC_REMOTE_REF="refs/heads/${GLIBC_SELECTED_REF}"; \
+                    GLIBC_LOCAL_REF="refs/remotes/origin/${GLIBC_SELECTED_REF}" ;; \
+                glibc-*) \
+                    GLIBC_REMOTE_REF="refs/tags/${GLIBC_SELECTED_REF}"; \
+                    GLIBC_LOCAL_REF="${GLIBC_REMOTE_REF}" ;; \
+                *) echo "ERROR: unsupported glibc ref ${GLIBC_SELECTED_REF}" >&2; exit 1 ;; \
+            esac; \
+            if git init glibc && git -C glibc remote add origin "${URL}" && \
+               git -C glibc fetch --depth=1 origin "${GLIBC_REMOTE_REF}:${GLIBC_LOCAL_REF}" && \
+               GLIBC_FETCHED_COMMIT="$(git -C glibc rev-parse "${GLIBC_LOCAL_REF}^{commit}")" && \
+               git -C glibc -c advice.detachedHead=false checkout --detach "${GLIBC_FETCHED_COMMIT}" && \
+               [ "$(git -C glibc rev-parse HEAD)" = "${GLIBC_FETCHED_COMMIT}" ]; then \
+                GLIBC_SOURCE="${URL}"; \
+                break; \
             fi; \
             rm -rf glibc; \
         done; \
         if [ -z "${GLIBC_SOURCE}" ]; then \
-            echo "ERROR: unable to fetch glibc ${GLIBC_REF} from any configured source" >&2; \
+            echo "ERROR: unable to fetch glibc ${GLIBC_COMMIT} from any configured source" >&2; \
             exit 1; \
         fi; \
         cd glibc; \
         GLIBC_ACTUAL_COMMIT="$(git rev-parse HEAD)"; \
-        test "${GLIBC_ACTUAL_COMMIT}" = "$(git rev-parse "refs/remotes/origin/${GLIBC_COMMIT}")"; \
+        test "${GLIBC_ACTUAL_COMMIT}" = "$(git rev-parse "${GLIBC_LOCAL_REF}^{commit}")"; \
+        GLIBC_REF="${GLIBC_SELECTED_REF}"; \
+        echo "Resolved ref : ${GLIBC_REF} @ ${GLIBC_ACTUAL_COMMIT}"; \
         # Backport the glibc ENOENT loader fix and its matching test expectations.
         # Without this initialization, an unrelated earlier errno (for example
         # ENOSPC from pkey_alloc) can leak into the missing-program diagnostic.
@@ -761,8 +804,22 @@ ENV ZLIB_LDFLAGS="-O2 -fvect-cost-model=dynamic -fpredictive-commoning -fsplit-p
 
 WORKDIR /build-zlib
 
-RUN git clone --depth=1 --single-branch --branch "${ZLIB_REF}" \
-        https://github.com/zlib-ng/zlib-ng.git zlib-ng
+RUN set -euo pipefail; \
+    git init zlib-ng; \
+    cd zlib-ng; \
+    git remote add origin https://github.com/zlib-ng/zlib-ng.git; \
+    if [ "${ZLIB_REF}" = "latest-stable" ]; then \
+        ZLIB_REF="$(git ls-remote --tags --refs origin | \
+            awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) print $2}' | \
+            LC_ALL=C sort -V | tail -n 1)"; \
+        if [ -z "${ZLIB_REF}" ]; then echo "ERROR: no stable release tag found (ZLIB_REF)" >&2; exit 1; fi; \
+    fi; \
+    git fetch --depth=1 origin "refs/tags/${ZLIB_REF}:refs/tags/${ZLIB_REF}"; \
+    ZLIB_FETCHED_COMMIT="$(git rev-parse "refs/tags/${ZLIB_REF}^{commit}")"; \
+    git -c advice.detachedHead=false checkout --detach "${ZLIB_FETCHED_COMMIT}"; \
+    test "$(git rev-parse HEAD)" = "${ZLIB_FETCHED_COMMIT}"; \
+    echo "Release tag : ${ZLIB_REF} @ ${ZLIB_FETCHED_COMMIT}"; \
+    printf '%s\n' "${ZLIB_REF}" > /build-zlib/release-tag
 
 RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
     LOG="/tmp/zlib-build.log"; \
@@ -794,8 +851,10 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
         echo "LDFLAGS : ${ZLIB_LDFLAGS} ${OPT_RECORD_FLAG}"; \
         echo; \
         cd zlib-ng; \
+        ZLIB_REF="$(cat /build-zlib/release-tag)"; \
         ZLIB_RESOLVED_COMMIT="$(git rev-parse HEAD)"; \
-        echo "Branch tip : ${ZLIB_REF} @ ${ZLIB_RESOLVED_COMMIT}"; \
+        test "${ZLIB_RESOLVED_COMMIT}" = "$(git rev-parse "refs/tags/${ZLIB_REF}^{commit}")"; \
+        echo "Release tag : ${ZLIB_REF} @ ${ZLIB_RESOLVED_COMMIT}"; \
         echo; \
         echo "------------------------------------------------------------"; \
         echo "CONFIGURE"; \
@@ -1003,11 +1062,20 @@ RUN RUN_TESTS="${XZ_RUN_TESTS:-${TESTS}}"; \
         echo "CFLAGS  : ${XZ_CFLAGS} ${OPT_RECORD_FLAG}"; \
         echo "LDFLAGS : ${XZ_LDFLAGS} ${OPT_RECORD_FLAG}"; \
         echo; \
-        git clone --depth=1 --single-branch --branch "${XZ_REF}" \
-            https://github.com/tukaani-project/xz.git xz-source; \
+        git init xz-source; \
         cd xz-source; \
-        ACTUAL_COMMIT="$(git rev-parse HEAD)"; \
-        echo "Branch tip : ${XZ_REF} @ ${ACTUAL_COMMIT}"; \
+        git remote add origin https://github.com/tukaani-project/xz.git; \
+        if [ "${XZ_REF}" = "latest-stable" ]; then \
+            XZ_REF="$(git ls-remote --tags --refs origin | \
+                awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^v[0-9]+\.[0-9]*[02468]\.[0-9]+$/) print $2}' | \
+                LC_ALL=C sort -V | tail -n 1)"; \
+            if [ -z "${XZ_REF}" ]; then echo "ERROR: no stable release tag found (XZ_REF)" >&2; exit 1; fi; \
+        fi; \
+        git fetch --depth=1 origin "refs/tags/${XZ_REF}:refs/tags/${XZ_REF}"; \
+        ACTUAL_COMMIT="$(git rev-parse "refs/tags/${XZ_REF}^{commit}")"; \
+        git -c advice.detachedHead=false checkout --detach "${ACTUAL_COMMIT}"; \
+        test "$(git rev-parse HEAD)" = "${ACTUAL_COMMIT}"; \
+        echo "Release tag : ${XZ_REF} @ ${ACTUAL_COMMIT}"; \
         ./autogen.sh --no-po4a; \
         echo; \
         echo "------------------------------------------------------------"; \
@@ -1176,11 +1244,20 @@ RUN RUN_TESTS="${ZSTD_RUN_TESTS:-${TESTS}}"; \
         echo "CFLAGS  : ${ZSTD_CFLAGS} ${OPT_RECORD_FLAG}"; \
         echo "LDFLAGS : ${ZSTD_LDFLAGS} ${OPT_RECORD_FLAG}"; \
         echo; \
-        git clone --depth=1 --single-branch --branch "${ZSTD_REF}" \
-            https://github.com/facebook/zstd.git zstd; \
+        git init zstd; \
         cd zstd; \
-        ACTUAL_COMMIT="$(git rev-parse HEAD)"; \
-        echo "Branch tip : ${ZSTD_REF} @ ${ACTUAL_COMMIT}"; \
+        git remote add origin https://github.com/facebook/zstd.git; \
+        if [ "${ZSTD_REF}" = "latest-stable" ]; then \
+            ZSTD_REF="$(git ls-remote --tags --refs origin | \
+                awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) print $2}' | \
+                LC_ALL=C sort -V | tail -n 1)"; \
+            if [ -z "${ZSTD_REF}" ]; then echo "ERROR: no stable release tag found (ZSTD_REF)" >&2; exit 1; fi; \
+        fi; \
+        git fetch --depth=1 origin "refs/tags/${ZSTD_REF}:refs/tags/${ZSTD_REF}"; \
+        ACTUAL_COMMIT="$(git rev-parse "refs/tags/${ZSTD_REF}^{commit}")"; \
+        git -c advice.detachedHead=false checkout --detach "${ACTUAL_COMMIT}"; \
+        test "$(git rev-parse HEAD)" = "${ACTUAL_COMMIT}"; \
+        echo "Release tag : ${ZSTD_REF} @ ${ACTUAL_COMMIT}"; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             ZSTD_BUILD_TESTS=ON; \
             ZSTD_BUILD_STATIC=ON; \
@@ -1326,7 +1403,7 @@ RUN set -euo pipefail; \
     test -n "$(find "${DEST}" -type f -print -quit)"
 
 # ============================================================
-# CUSTOM LIBEVENT 2.1.13-stable
+# CUSTOM LIBEVENT (STABLE RELEASE)
 #
 # Build minimal static Libevent for Silvermont with GCC 16. OpenSSL support,
 # samples and malloc replacement are disabled; Tor links libevent.a directly,
@@ -1384,7 +1461,6 @@ RUN RUN_TESTS="${LIBEVENT_RUN_TESTS:-${TESTS}}"; \
         echo "CUSTOM LIBEVENT BUILD"; \
         echo "============================================================"; \
         echo "Ref     : ${LIBEVENT_REF}"; \
-        echo "Release tag : ${LIBEVENT_COMMIT}"; \
         echo "Target  : x86_64 / Silvermont"; \
         echo "Prefix  : ${LIBEVENT_PREFIX}"; \
         echo "CFLAGS  : ${LIBEVENT_CFLAGS} ${OPT_RECORD_FLAG}"; \
@@ -1393,6 +1469,13 @@ RUN RUN_TESTS="${LIBEVENT_RUN_TESTS:-${TESTS}}"; \
         git init libevent; \
         cd libevent; \
         git remote add origin https://github.com/libevent/libevent.git; \
+        if [ "${LIBEVENT_COMMIT}" = "latest-stable" ]; then \
+            LIBEVENT_COMMIT="$(git ls-remote --tags --refs origin | \
+                awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^release-[0-9]+\.[0-9]+\.[0-9]+-stable$/) print $2}' | \
+                LC_ALL=C sort -V | tail -n 1)"; \
+            if [ -z "${LIBEVENT_COMMIT}" ]; then echo "ERROR: no stable release tag found (LIBEVENT_COMMIT)" >&2; exit 1; fi; \
+        fi; \
+        echo "Release tag : ${LIBEVENT_COMMIT}"; \
         git fetch --depth=1 origin "refs/tags/${LIBEVENT_COMMIT}:refs/tags/${LIBEVENT_COMMIT}"; \
         FETCHED_COMMIT="$(git rev-parse "refs/tags/${LIBEVENT_COMMIT}^{commit}")"; \
         git -c advice.detachedHead=false checkout --detach "${FETCHED_COMMIT}"; \
@@ -1464,7 +1547,7 @@ RUN RUN_TESTS="${LIBEVENT_RUN_TESTS:-${TESTS}}"; \
         make install; \
         test -s "${LIBEVENT_PREFIX}/lib/libevent.a"; \
         { \
-            echo "LIBEVENT_REF ${LIBEVENT_REF}"; \
+            echo "LIBEVENT_REF ${LIBEVENT_COMMIT}"; \
             echo "LIBEVENT_COMMIT ${FETCHED_COMMIT}"; \
             echo "CPU silvermont"; \
             echo "OPENSSL_SUPPORT DISABLED"; \
@@ -1563,7 +1646,7 @@ ENV NM=gcc-nm-16
 
 ARG TOR_REF=maint-0.4.9
 ARG TOR_COMMIT=f4b87fa3a9c74c3e3aacc0dec8aae4be35445130
-ARG WEBTUNNEL_COMMIT=v0.0.7
+ARG WEBTUNNEL_COMMIT=latest-stable
 
 # Legacy argument name retained: 0 = normal parallel Tor build; 1 = diagnostic single-threaded build.
 ARG PGO_SINGLE_THREAD=0
@@ -2625,9 +2708,17 @@ RUN LOG="/build-logs/webtunnel-source.log"; \
         git clone \
             https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/webtunnel.git \
             .; \
-        git fetch origin "${WEBTUNNEL_COMMIT}"; \
+        echo "Selection policy : ${WEBTUNNEL_COMMIT}"; \
+        if [ "${WEBTUNNEL_COMMIT}" = "latest-stable" ]; then \
+            WEBTUNNEL_COMMIT="$(git ls-remote --tags --refs origin | \
+                awk '{sub(/^refs\/tags\//, "", $2); if ($2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/) print $2}' | \
+                LC_ALL=C sort -V | tail -n 1)"; \
+            if [ -z "${WEBTUNNEL_COMMIT}" ]; then echo "ERROR: no stable release tag found (WEBTUNNEL_COMMIT)" >&2; exit 1; fi; \
+        fi; \
+        git fetch origin "refs/tags/${WEBTUNNEL_COMMIT}:refs/tags/${WEBTUNNEL_COMMIT}"; \
         git checkout --detach FETCH_HEAD; \
         ACTUAL_COMMIT="$(git rev-parse HEAD)"; \
+        test "${ACTUAL_COMMIT}" = "$(git rev-parse "refs/tags/${WEBTUNNEL_COMMIT}^{commit}")"; \
         echo "Requested ref : ${WEBTUNNEL_COMMIT}"; \
         echo "Actual commit : ${ACTUAL_COMMIT}"; \
         echo; \
@@ -3820,7 +3911,7 @@ FROM scratch AS runtime
 # Source refs are build inputs, not resolved version strings.
 ARG TOR_REF=maint-0.4.9
 ARG TOR_COMMIT=f4b87fa3a9c74c3e3aacc0dec8aae4be35445130
-ARG WEBTUNNEL_COMMIT=v0.0.7
+ARG WEBTUNNEL_COMMIT=latest-stable
 ARG OPENSSL_REF
 ARG LIBEVENT_REF
 ARG GLIBC_REF

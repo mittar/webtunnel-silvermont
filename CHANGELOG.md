@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-16 | STABLE / BUILD | implemented | Standardized automatic selection of the latest stable dependency releases, including the maintained glibc release branch. Tor pin unchanged. |
 | 2026-12-16 | COMMON / BUILD / AUDIT / TOOLS | fixed | Improved compiler/linker audits: command parsing, object classification, ordered flags and provenance. Extended `stats.py` reports and TEST → EXPORT selection with `--input` override. |
 | 2026-12-16 | STABLE / BUILD / LTO | implemented | Unified zlib-ng with the fixed Silvermont SIMD configuration and enforced LTO. Tor-only PGO and OpenSSL dispatch remain unchanged. |
 | 2026-12-16 | COMMON / RUNTIME / BUILD | fixed | Bundled the build-toolchain `libgcc_s.so.1` with provenance, license, SHA-256 and runtime validation. Alpha EXPORT verification passed. |

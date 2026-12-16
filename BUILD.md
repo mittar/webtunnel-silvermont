@@ -211,15 +211,17 @@ Defaults depend on the Dockerfile variant.
 
 | Argument | Alpha/Beta full PGO | Stable |
 |---|---|---|
-| `OPENSSL_REF` | `master` | `openssl-4.1.1` |
-| `LIBEVENT_REF` | `master` | `release-2.1.13-stable` |
-| `GLIBC_REF` | `master` | `release/2.44/master` |
-| `ZLIB_REF` | `develop` | `2.3.x` |
-| `XZ_REF` | `master` | `v5.8` |
-| `ZSTD_REF` | `dev` | `release` |
-| `GPERFTOOLS_REF` | `master` | `gperftools-2-19-stable` |
+| `OPENSSL_REF` | `master` | `latest-stable` |
+| `LIBEVENT_REF` | `master` | `latest-stable` |
+| `GLIBC_REF` | `master` | `latest-stable-branch` |
+| `ZLIB_REF` | `develop` | `latest-stable` |
+| `XZ_REF` | `master` | `latest-stable` |
+| `ZSTD_REF` | `dev` | `latest-stable` |
+| `GPERFTOOLS_REF` | `master` | `latest-stable` |
 | `TOR_REF` | Alpha: `main`; Beta: `maint-0.4.9` | `maint-0.4.9` |
-| `WEBTUNNEL_COMMIT` | Alpha: `main`; Beta: `v0.0.7` | `v0.0.7` |
+| `WEBTUNNEL_COMMIT` | Alpha: `main`; Beta: `v0.0.7` | `latest-stable` |
+
+Stable selects the highest stable release tag for all custom libraries and WebTunnel except glibc, which follows the maintained branch of the latest released series. XZ development series and prerelease tags are excluded. Use `--no-cache` to refresh source selection. Explicit overrides must be release tags or, for glibc, a release branch.
 
 The following arguments select source revisions where supported:
 
