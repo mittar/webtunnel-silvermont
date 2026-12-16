@@ -168,7 +168,7 @@ The first command is a dry run; the second modifies profiles and creates a backu
 
 Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
 
-For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1 --build-arg TOR_BUILD_JOBS=8` and keep the same profiles, sources and toolchain. The default is `LOCALITY=0`. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
+For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The default is `LOCALITY=0`. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 
 ### Alpha
 

@@ -192,7 +192,7 @@ Stable uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
 
 Use `--build-arg TOR_BUILD_JOBS=8` to reduce Tor compilation concurrency. `PGO_SINGLE_THREAD=1` overrides the main Tor build; `TOR_TEST_JOBS` controls test execution separately. Other libraries and `-flto=auto` are unchanged; the LTO worker count is not explicitly capped.
 
-Experimental locality is disabled by default and unavailable in GEN. Enable it with `--build-arg LOCALITY=1 --build-arg TOR_BUILD_JOBS=8`. It may substantially increase link time and peak RAM usage; runtime performance gains are not yet established.
+Experimental locality is disabled by default and unavailable in GEN. Enable it with `--build-arg LOCALITY=1`. It may substantially increase link time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Runtime performance gains are not yet established.
 
 `NO_MISMATCH=1` does not repair incompatible profiles.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
