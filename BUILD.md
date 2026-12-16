@@ -4,6 +4,13 @@ The commands below reproduce the supplied Windows PowerShell build workflow. Run
 
 ## Quick start — Stable from a fresh clone
 
+> [!IMPORTANT]
+> Public Stable PGO profiles are compatible with revision
+> [00276a49b](https://github.com/mittar/webtunnel-silvermont/commit/00276a49b99543b973a5a90a579711b501960fa8).
+> When building the current revision, temporarily use
+> `--build-arg NO_MISMATCH=1` to permit partial PGO.
+> The default `NO_MISMATCH=0` keeps coverage mismatches fatal.
+
 The Stable variant can be built using the public Tor PGO profiles included in this repository. No additional library profiles, Go PGO profiles or private production data are required.
 
 ### Prerequisites
