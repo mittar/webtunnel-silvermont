@@ -2,7 +2,39 @@
 
 Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Keep original collected profiles, backups and diagnostic archives private. Use sanitized profile archives for public distribution.
 
+## merge.py
+
+Requires Python 3.7+, Docker with Linux containers, and network access to Debian repositories. Uses `debian:sid-slim`, GCC 16.2 and Python 3 inside the container. No external Python packages are required.
+
+Windows:
+
+```powershell
+py merge.py --target Alpha --ratio 1:1
+py merge.py --target Beta --ratio 1:1
+py merge.py --target Alpha --ratio 1:1 --workdir 'C:\Work'
+```
+
+Linux / Synology:
+
+```sh
+python3 merge.py --target Alpha --ratio 1:1
+python3 merge.py --target Beta --ratio 1:1
+python3 merge.py --target Alpha --ratio 1:1 --workdir /volume1/docker
+```
+
+The default workspace is `C:\Work` on Windows and `/volume1/docker` when present on Linux, otherwise the current directory. Both uppercase and lowercase Alpha/Beta directory names are supported.
+
+The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`.
+
+Only the seven supported `build-*` module directories are scanned. Input profiles are mounted read-only. Output is written to `PGO-Merged/Alpha` or `PGO-Merged/Beta` after successful validation with `gcov-dump-16`.
+
+Linux uses Docker host networking. Windows retains the default Docker network. Failed container runs preserve staging data for diagnostics and leave previous successful output unchanged.
+
+Use original collected profiles rather than previously normalized or merged profiles to avoid additional rounding. Validate the result with a real profile-use build.
+
 ## merge.ps1
+
+Legacy Windows PowerShell implementation. Prefer `merge.py` for new workflows.
 
 Requires Windows PowerShell 5.1+, Docker with Linux containers, and network access to Debian repositories. Uses `debian:sid-slim`, GCC 16.2 and Python 3 inside the container. Supports little-endian GCC 16.2 GCDA files only.
 
@@ -35,6 +67,18 @@ python3 normpgo.py --targetdir /mnt/pgo
 ```
 
 With `--targetdir`, the current directory need not be named `alpha` or `beta`. Backups remain beside the script. Without this option, the original Synology defaults are unchanged.
+
+Only the seven supported `build-*` module directories are scanned. Unrelated directories and ZIP archives are ignored.
+
+To normalize local profile copies from the shared Synology workspace:
+
+```sh
+cd /volume1/docker
+python3 normpgo.py --targetdir alpha/pgo --test
+python3 normpgo.py --targetdir alpha/pgo
+python3 normpgo.py --targetdir beta/pgo --test
+python3 normpgo.py --targetdir beta/pgo
+```
 
 ## stats.py
 

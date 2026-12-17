@@ -165,7 +165,7 @@ def transform(a,b,an,bn,den):
 
 def read_tree(root):
     profiles={}
-    for path in sorted(root.rglob('*.gcda')):
+    for path in sorted(p for m in MODS for p in (root / m).rglob('*.gcda')):
         rel=path.relative_to(root).as_posix()
         require(rel.split('/')[0] in MODS,'unknown module: '+rel)
         try: profiles[rel]=parse(path.read_bytes())

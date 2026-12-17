@@ -148,14 +148,27 @@ Alpha and Beta production Dockerfiles use `COPY webtunnel_merged.pprof` from the
 
 Use the published [PGO helper scripts](scripts/README.md) with compatible GCC 16.2 profiles. Stop collection before processing profiles and preserve original exports.
 
-On Windows, the default workspace is `C:\Work`, containing `Alpha\pgo` and `Beta\pgo`. Run the following from the scripts directory:
+Use [merge.py](scripts/merge.py) on Windows or Linux, including Synology DSM.
+
+Windows:
 
 ```powershell
-.\merge.ps1 -Target Alpha -Ratio '0.5:0.5'
-.\merge.ps1 -Target Beta -Ratio '0.5:0.5'
+py merge.py --target Alpha --ratio 1:1
+py merge.py --target Beta --ratio 1:1
 ```
 
-The optional `-WorkDir` overrides the workspace. The ratio is Alpha:Beta. Compatible Tor and library profiles are averaged per run, while unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged\Alpha` or `PGO-Merged\Beta`. Input profiles remain unchanged. Validate the output before using it in a build.
+Linux / Synology:
+
+```sh
+python3 merge.py --target Alpha --ratio 1:1
+python3 merge.py --target Beta --ratio 1:1
+```
+
+The default workspace is `C:\Work` on Windows, `/volume1/docker` on Synology, and the current directory on other Linux systems when `/volume1/docker` does not exist. Use `--workdir` to override it.
+
+The ratio is Alpha:Beta. Compatible Tor and library profiles are averaged per run, while unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged/Alpha` or `PGO-Merged/Beta`. Input profiles remain unchanged. Validate the output before using it in a build.
+
+Use original collected profiles for merging. Standalone normalization before merging is unnecessary and may introduce additional rounding.
 
 For standalone Linux normalization, use [normpgo.py](scripts/normpgo.py):
 
@@ -165,6 +178,8 @@ python3 normpgo.py --targetdir /absolute/path/to/alpha/pgo
 ```
 
 The first command is a dry run; the second modifies profiles and creates a backup beside the script. Omitting `--targetdir` retains automatic Synology path detection. Recovery of wrapped 32-bit `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). A wrapped summary does not by itself establish that the wider ARC counters overflowed. Normalization does not guarantee profile compatibility or improved performance.
+
+Both scripts scan only the seven supported `build-*` module directories, ignoring unrelated directories and ZIP archives.
 
 ## 8. Analytical build before production
 

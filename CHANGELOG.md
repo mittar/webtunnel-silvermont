@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-17 | PGO / TOOLS | implemented | Added cross-platform `merge.py`, validated on Windows and Synology. Restricted GCDA scanning to supported modules in `merge.py` and `normpgo.py`. |
 | 2026-12-17 | COMMON / RUNTIME / SECURITY | fixed | Standardized runtime UID/GID to `101:65538` to avoid the Synology GID collision. Migrated GEN builds to Debian trixie-slim. |
 | 2026-12-17 | COMMON / BUILD / SECURITY | implemented | Added official Go archive SHA256 verification. |
 | 2026-12-17 | BETA / GEN / PGO | implemented | Aligned Tor source commit with Beta EXPORT. |
