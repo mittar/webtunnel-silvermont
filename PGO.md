@@ -2,12 +2,6 @@
 
 This guide describes the collection, inspection, optional merging and normalization of GCC and Go profiles, followed by analytical and production builds. See [BUILD.md](BUILD.md) for release commands.
 
-> [!NOTE]
-> Existing PGO profiles are temporarily partially incompatible
-> with the updated hardening and optimization configuration.
-> The public Stable PGO archive is compatible with revision
-> [00276a49b](https://github.com/mittar/webtunnel-silvermont/blob/00276a49b99543b973a5a90a579711b501960fa8/Dockerfile.beta.stable).
-
 ## 1. Build instrumented GEN images
 
 Run from the appropriate Alpha or Beta build context in PowerShell. Use separate working contexts and profiles for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
@@ -19,7 +13,7 @@ Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it
 ### Alpha GEN
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t alpha:gen -f Dockerfile.alpha.gen .
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 -t alpha:gen -f Dockerfile.alpha.gen .
 docker run --rm --entrypoint /usr/bin/tor alpha:gen --version
 docker save alpha:gen -o alpha_gen.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:gen -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-gen-build-logs.zip'
@@ -28,7 +22,7 @@ docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:gen -c 'cp /buil
 ### Beta GEN
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t beta:gen -f Dockerfile.beta.gen .
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 -t beta:gen -f Dockerfile.beta.gen .
 docker run --rm --entrypoint /usr/bin/tor beta:gen --version
 docker save beta:gen -o beta_gen.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:gen -c 'cp /build-logs/pgo-build-logs.zip /out/beta-gen-build-logs.zip'
@@ -181,7 +175,7 @@ For an experimental locality comparison, repeat the profile-use build with `--bu
 ### Alpha
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t alpha:test -f Dockerfile.alpha.test .
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 -t alpha:test -f Dockerfile.alpha.test .
 docker run --rm --entrypoint /usr/bin/tor alpha:test --version
 docker save alpha:test -o alpha_test.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:test -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-test-build-logs.zip'
@@ -191,7 +185,7 @@ Expand-Archive -LiteralPath .\alpha-test-build-logs.zip -DestinationPath .\alpha
 ### Beta
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 --build-arg TOR_DEBUG_SYMBOLS=0 -t beta:export -f Dockerfile.beta.export .
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 -t beta:export -f Dockerfile.beta.export .
 docker run --rm --entrypoint /usr/bin/tor beta:export --version
 docker save beta:export -o beta_analysis.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:export -c 'cp /build-logs/pgo-build-logs.zip /out/beta-analysis-build-logs.zip'
@@ -225,7 +219,7 @@ Preserve build logs, source and toolchain metadata, profile provenance and test 
 
 ## 10. Public sanitized Tor profiles
 
-The repository provides [pgo/build-tor.zip](pgo/build-tor.zip), containing 376 sanitized GCC 16.2 GCDA files derived from the Beta production workload, intended primarily for `Dockerfile.beta.stable`. Extract from the repository root into a clean `pgo/` directory (do not mix with older profiles):
+The repository provides [pgo/build-tor.zip](pgo/build-tor.zip), containing 376 sanitized and run-normalized GCC 16.2 GCDA files derived from the production workload, intended for `Dockerfile.beta.stable`. Extract from the repository root into a clean `pgo/` directory (do not mix with older profiles):
 
 ```powershell
 Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo

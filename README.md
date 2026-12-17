@@ -51,7 +51,7 @@ See [PGO.md](PGO.md) for profile generation, collection, merging and analytical 
 
 ### Public Tor PGO profiles
 
-[pgo/build-tor.zip](pgo/build-tor.zip) provides 376 sanitized GCC 16.2 Tor profiles derived from the Beta production workload, intended primarily for `Dockerfile.beta.stable`.
+[pgo/build-tor.zip](pgo/build-tor.zip) provides 376 sanitized and run-normalized GCC 16.2 Tor profiles derived from the production workload, intended for `Dockerfile.beta.stable`.
 
 To build the Stable image directly from a fresh clone, follow the [Stable quick start](BUILD.md#quick-start--stable-from-a-fresh-clone). All required PGO inputs for Stable are included in this repository.
 

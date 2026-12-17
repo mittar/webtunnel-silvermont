@@ -4,13 +4,6 @@ The commands below reproduce the supplied Windows PowerShell build workflow. Run
 
 ## Quick start — Stable from a fresh clone
 
-> [!IMPORTANT]
-> Public Stable PGO profiles are compatible with revision
-> [00276a49b](https://github.com/mittar/webtunnel-silvermont/blob/00276a49b99543b973a5a90a579711b501960fa8/Dockerfile.beta.stable).
-> When building the current revision, temporarily use
-> `--build-arg NO_MISMATCH=1` to permit partial PGO.
-> The default `NO_MISMATCH=0` keeps coverage mismatches fatal.
-
 The Stable variant can be built using the public Tor PGO profiles included in this repository. No additional library profiles, Go PGO profiles or private production data are required.
 
 ### Prerequisites
@@ -314,7 +307,6 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  --build-arg TOR_DEBUG_SYMBOLS=0 `
   -t alpha:export `
   -f Dockerfile.alpha.test .
 ```
@@ -331,7 +323,6 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  --build-arg TOR_DEBUG_SYMBOLS=0 `
   -t alpha:export `
   -f Dockerfile.alpha.test .
 ```
@@ -363,7 +354,6 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  --build-arg TOR_DEBUG_SYMBOLS=0 `
   -t beta:export `
   -f Dockerfile.beta.export .
 ```
@@ -380,7 +370,6 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  --build-arg TOR_DEBUG_SYMBOLS=0 `
   -t beta:export `
   -f Dockerfile.beta.export .
 ```
@@ -412,8 +401,6 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
-  --build-arg NO_MISMATCH=1 `
-  --build-arg TOR_DEBUG_SYMBOLS=0 `
   -t beta:stable `
   -f Dockerfile.beta.stable .
 ```
@@ -430,8 +417,6 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
-  --build-arg NO_MISMATCH=1 `
-  --build-arg TOR_DEBUG_SYMBOLS=0 `
   -t beta:stable `
   -f Dockerfile.beta.stable .
 ```
