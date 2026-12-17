@@ -2,7 +2,7 @@
 # Replace NICKNAME, EMAIL and WEBTUNNEL_URL before deployment.
 services:
   webtunnel-beta:
-    image: mittarovo/webtunnel-beta:silvermont
+    image: mittarovo/webtunnel-bridge:beta
     container_name: webtunnel-beta
     restart: always
     network_mode: host

@@ -6,8 +6,8 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 
 | Channel | Docker Hub image | Dockerfile |
 |---|---|---|
-| Alpha | [`mittarovo/webtunnel-alpha:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-alpha) | `Dockerfile.alpha.test` |
-| Beta | [`mittarovo/webtunnel-beta:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-beta) | `Dockerfile.beta.export` |
+| Alpha | [`mittarovo/webtunnel-bridge:alpha`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.alpha.test` |
+| Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.export` |
 | Stable | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.stable` |
 
 Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Stable uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags.
@@ -34,7 +34,7 @@ docker compose logs -f
 
 The examples run as UID/GID `101:65538`, with a read-only root filesystem, a writable tmpfs for the generated `torrc`, and a named volume for persistent Tor state. Preserve the state volume across updates to retain the bridge identity. If using an existing bind mount or volume, ensure that the Tor user can write to it.
 
-The IPv6 settings are optional and commented out; enable them only for a suitable IPv6-enabled host. `BridgeDistribution none` is also optional and disables normal bridge distribution; leave it unset unless you intend to distribute the bridge privately. These examples are starting points, not a complete reverse-proxy configuration.
+The IPv6 settings are optional and commented out; enable them only for a suitable IPv6-enabled host. All builds prefer IPv6 for relay-to-relay circuit extensions when the target relay supports both IPv4 and IPv6, while retaining IPv4 connectivity to IPv4-only relays. `BridgeDistribution none` is also optional and disables normal bridge distribution; leave it unset unless you intend to distribute the bridge privately. These examples are starting points, not a complete reverse-proxy configuration.
 
 ## Build and optimization
 

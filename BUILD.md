@@ -334,9 +334,9 @@ docker buildx build `
 ```powershell
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:export -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-export-build-logs.zip'
 .\scripts\setlabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
-docker tag alpha:export mittarovo/webtunnel-alpha:silvermont
-docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-alpha:silvermont --version
-docker save mittarovo/webtunnel-alpha:silvermont -o alpha_export.tar
+docker tag alpha:export mittarovo/webtunnel-bridge:alpha
+docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:alpha --version
+docker save mittarovo/webtunnel-bridge:alpha -o alpha_export.tar
 docker run --rm --entrypoint sh alpha:export -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
@@ -381,9 +381,9 @@ docker buildx build `
 ```powershell
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:export -c 'cp /build-logs/pgo-build-logs.zip /out/beta-export-build-logs.zip'
 .\scripts\setlabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
-docker tag beta:export mittarovo/webtunnel-beta:silvermont
-docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-beta:silvermont --version
-docker save mittarovo/webtunnel-beta:silvermont -o beta_export.tar
+docker tag beta:export mittarovo/webtunnel-bridge:beta
+docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:beta --version
+docker save mittarovo/webtunnel-bridge:beta -o beta_export.tar
 docker run --rm --entrypoint sh beta:export -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
