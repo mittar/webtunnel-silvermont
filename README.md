@@ -32,6 +32,16 @@ docker compose up -d
 docker compose logs -f
 ```
 
+Retrieve the WebTunnel bridge line after Tor initialization:
+
+```sh
+docker exec webtunnel-alpha cat /var/lib/tor/bridgelines
+docker exec webtunnel-beta cat /var/lib/tor/bridgelines
+docker exec webtunnel-bridge cat /var/lib/tor/bridgelines
+```
+
+Keep bridge lines private.
+
 The examples run as UID/GID `101:65538`, with a read-only root filesystem, a writable tmpfs for the generated `torrc`, and a named volume for persistent Tor state. Preserve the state volume across updates to retain the bridge identity. If using an existing bind mount or volume, ensure that the Tor user can write to it.
 
 The IPv6 settings are optional and commented out; enable them only for a suitable IPv6-enabled host. All builds prefer IPv6 for relay-to-relay circuit extensions when the target relay supports both IPv4 and IPv6, while retaining IPv4 connectivity to IPv4-only relays. `BridgeDistribution none` is also optional and disables normal bridge distribution; leave it unset unless you intend to distribute the bridge privately. These examples are starting points, not a complete reverse-proxy configuration.

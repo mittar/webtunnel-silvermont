@@ -3584,36 +3584,6 @@ RUN echo '#!/usr/bin/env bash' > /usr/local/bin/start-tor.sh && \
 RUN chmod +x /usr/local/bin/start-tor.sh
 
 # ============================================================
-# BRIDGE LINE HELPER
-# ============================================================
-
-RUN cat > /usr/local/bin/get-bridge-line.sh <<'GET_BRIDGE_LINE_EOF'
-#!/usr/bin/env bash
-#
-# Log-based WebTunnel bridge-line helper retained for existing workflows.
-# Tor 0.4.9.12+ also saves complete bridge lines under DataDirectory/bridgelines,
-# addressing upstream ticket 29128.
-
-TOR_LOG=/var/log/tor/log
-
-if [ ! -r "$TOR_LOG" ]
-then
-    echo "Cannot read Tor's log file ${TOR_LOG}. This is a bug."
-    exit 1
-fi
-
-fingerprint=$(grep "Your Tor server's identity key *fingerprint is" "$TOR_LOG" | \
-    sed "s/.*\([0-9A-F]\{40\}\)'$/\1/" | \
-    tail -1)
-imaginaryaddr=$(grep 'Registered server transport' "$TOR_LOG" | sed -E "s/.*?(\[[0-9a-f:]*\]:443)'$/\\1/gm" | \
-    tail -1)
-
-echo "webtunnel ${imaginaryaddr} ${fingerprint} url=${WEBTUNNEL_URL}"
-GET_BRIDGE_LINE_EOF
-
-RUN chmod 0755 /usr/local/bin/get-bridge-line.sh
-
-# ============================================================
 # VALIDATE EXACT RUNTIME CONTENT + PACK LOGS
 #
 # This stage validates the runtime and creates build-logs.zip. The final image
