@@ -6,7 +6,7 @@ This guide describes the collection, inspection, optional merging and normalizat
 > Existing PGO profiles are temporarily partially incompatible
 > with the updated hardening and optimization configuration.
 > The public Stable PGO archive is compatible with revision
-> [00276a49b](https://github.com/mittar/webtunnel-silvermont/commit/00276a49b99543b973a5a90a579711b501960fa8).
+> [00276a49b](https://github.com/mittar/webtunnel-silvermont/blob/00276a49b99543b973a5a90a579711b501960fa8/Dockerfile.beta.stable).
 
 ## 1. Build instrumented GEN images
 

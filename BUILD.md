@@ -6,7 +6,7 @@ The commands below reproduce the supplied Windows PowerShell build workflow. Run
 
 > [!IMPORTANT]
 > Public Stable PGO profiles are compatible with revision
-> [00276a49b](https://github.com/mittar/webtunnel-silvermont/commit/00276a49b99543b973a5a90a579711b501960fa8).
+> [00276a49b](https://github.com/mittar/webtunnel-silvermont/blob/00276a49b99543b973a5a90a579711b501960fa8/Dockerfile.beta.stable).
 > When building the current revision, temporarily use
 > `--build-arg NO_MISMATCH=1` to permit partial PGO.
 > The default `NO_MISMATCH=0` keeps coverage mismatches fatal.
