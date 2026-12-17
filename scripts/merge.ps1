@@ -28,8 +28,8 @@
 
     MATH (additive counters; A/B = input counts, rA/rB = source runs):
         output = round((wA*A/rA + wB*B/rB) / (wA+wB))
-    All files use runs=1. Tor is normalized from its own target profile only;
-    Alpha/Beta Tor profiles are never merged. Unmatched library functions
+    All files use runs=1. Tor and library profiles are merged using
+    the same compatibility rules. Unmatched functions
     use their target per-run mean. Positive ARC means rounding to zero
     are retained as 1; this may introduce small flow inconsistencies.
 
@@ -45,7 +45,7 @@
     - Match functions only within the same relative GCDA path, using unique
       identical function ID + line checksum + CFG checksum and compatible
       counter types/layout. Differences in function order/count are allowed.
-    - Incompatible/unmatched library functions retain normalized target data.
+    - Incompatible/unmatched functions retain normalized target data.
       Other-only files/functions are never inserted into the target tree.
     - TOP-N / indirect call counters: weighted frequencies with preserved
       value IDs, valid tuple counts, bounded totals, and incomplete marker;
@@ -69,7 +69,7 @@
 
 .PARAMETER Target
     Required. Alpha or Beta. Determines target layout, source of unmatched
-    functions and Tor, and the separate output directory.
+    functions, and the separate output directory.
 
 .PARAMETER WorkDir
     Optional. Workspace root (default C:\Work). Contains Alpha\pgo and Beta\pgo.
@@ -447,16 +447,15 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
     sa=summaries(ap,'Alpha');sb=summaries(bp,'Beta')
     t,o,ts,osum,wa,wb=(ap,bp,sa,sb,alpha_weight,beta_weight) if target=='Alpha' else (bp,ap,sb,sa,beta_weight,alpha_weight)
     divisor=1
-    print('Global counter scaling: disabled; Tor target-only; all files normalized to runs=1',flush=True)
+    print('Global counter scaling: disabled; Tor and library merging enabled; all files normalized to runs=1',flush=True)
     plans={}; group_summary=defaultdict(Fraction)
     for rel,p in t.items():
-        q=o.get(rel) if not rel.startswith('build-tor/') else None
+        q=o.get(rel)
         st=ts[p.runs,p.summary]
         so=osum[q.runs,q.summary] if q else 0
         matches,estimate=plan_file(p,q,wa,wb,st,so)
         plans[rel]=(q,matches)
-        # Keep Tor summary estimates separate from merged library estimates.
-        key=(rel.startswith('build-tor/'),p.runs,p.summary)
+        key=(p.runs,p.summary)
         group_summary[key]=max(group_summary[key],estimate)
     require(output.is_dir() and not any(output.iterdir()),'output must be an empty staging directory')
     report=defaultdict(Counter); paths=[]
@@ -479,7 +478,7 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
             if len(matches)<sum(bool(f.key) for f in p.functions):stats['partial_files']+=1
         else:stats['target_files']+=1
         stats['files']+=1
-        estimate=group_summary[module=='build-tor',p.runs,p.summary]/divisor
+        estimate=group_summary[p.runs,p.summary]/divisor
         sm=round_int(estimate.numerator,estimate.denominator)
         sm=max(actual_max,sm)
         if sm>U32: stats['saturated_summaries']+=1
@@ -500,7 +499,7 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
     for m in MODS:
         s=report[m];print(f"{m:20} {s['files']:5} {s['merged_files']:8} {s['partial_files']:7} {s['target_files']:11} {s['merged_functions']:11} {s['target_functions']:11}")
     print('Saturated uint32 summaries in all files: '+str(sum(x['saturated_summaries'] for x in report.values())),flush=True)
-    print(f'SUCCESS: {target}; {len(paths)} GCDA; common divisor={divisor}; all runs=1; Tor target-only',flush=True)
+    print(f'SUCCESS: {target}; {len(paths)} GCDA; common divisor={divisor}; all runs=1; Tor and library merging enabled',flush=True)
     return report,divisor
 
 

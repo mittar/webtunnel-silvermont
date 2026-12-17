@@ -161,7 +161,7 @@ On Windows, the default workspace is `C:\Work`, containing `Alpha\pgo` and `Beta
 .\merge.ps1 -Target Beta -Ratio '0.5:0.5'
 ```
 
-The optional `-WorkDir` overrides the workspace. The ratio is Alpha:Beta. Compatible library profiles are averaged per run, while Tor profiles are normalized independently and never merged across instances. Output uses `runs=1` and is written under `PGO-Merged\Alpha` or `PGO-Merged\Beta`. Input profiles remain unchanged. Validate the output before using it in a build.
+The optional `-WorkDir` overrides the workspace. The ratio is Alpha:Beta. Compatible Tor and library profiles are averaged per run, while unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged\Alpha` or `PGO-Merged\Beta`. Input profiles remain unchanged. Validate the output before using it in a build.
 
 For standalone Linux normalization, use [normpgo.py](scripts/normpgo.py):
 

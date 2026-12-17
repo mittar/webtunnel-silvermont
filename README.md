@@ -77,7 +77,7 @@ See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and 
 
 | Script | Purpose |
 |---|---|
-| [merge.ps1](scripts/merge.ps1) | Weighted library profile averaging and independent Tor normalization; optional `-WorkDir` (default `C:\Work`) |
+| [merge.ps1](scripts/merge.ps1) | Weighted Tor and library profile averaging with compatibility checks; optional `-WorkDir` (default `C:\Work`) |
 | [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization, with Synology defaults and optional `--targetdir` |
 | [sanitizepgo.py](scripts/sanitizepgo.py) | GCC 16.2 GCDA archive sanitization for Tor and supported libraries |
 | [stats.py](scripts/stats.py) | PGO, GCNO/GCDA, LTO/IPA analysis and GEN/TEST compiler/linker audit |

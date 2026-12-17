@@ -14,7 +14,7 @@ Requires Windows PowerShell 5.1+, Docker with Linux containers, and network acce
 
 The default workspace is `C:\Work`. The first and third commands are equivalent. A custom workspace must already exist and contain `Alpha\pgo` and `Beta\pgo`. Output is written to `PGO-Merged\Alpha` or `PGO-Merged\Beta` under that workspace. Input profiles remain unchanged.
 
-The ratio is always Alpha:Beta (default `1:1`). Compatible library profiles are averaged per run; unmatched functions retain target data. Tor profiles are normalized independently, never merged across instances. Output profiles use `runs=1`. This is a custom approximation; validate the result with a real profile-use build.
+The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`. This is a custom approximation; validate the result with a real profile-use build.
 
 ## normpgo.py
 
