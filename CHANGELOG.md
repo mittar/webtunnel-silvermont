@@ -22,7 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
-| 2026-12-17 | COMMON / BUILD / SECURITY | implemented | Added official Go archive SHA256 verification and protection for local Compose files. |
+| 2026-12-17 | COMMON / BUILD / SECURITY | implemented | Added official Go archive SHA256 verification. |
 | 2026-12-17 | BETA / GEN / PGO | implemented | Aligned Tor source commit with Beta EXPORT. |
 | 2026-12-17 | COMMON / DOCS / TOOLS | implemented | Updated build documentation, staged image metadata updates and specified LF line endings for PowerShell scripts. |
 | 2026-12-17 | STABLE / PGO | implemented | Refreshed public sanitized and run-normalized Tor PGO profiles without `sum_max` overflow. |
