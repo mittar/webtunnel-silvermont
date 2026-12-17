@@ -14,7 +14,7 @@ Run from the appropriate Alpha or Beta build context in PowerShell. Use separate
 
 `TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. Experimental `LOCALITY` is not available in GEN.
 
-Experimental Tor memory hardening is available in GEN and profile-use builds. To test it, use `--build-arg MEMORY_HARDENING=1` in both stages and collect fresh matching profiles. The default is `MEMORY_HARDENING=0`; changing the setting can invalidate existing PGO profiles.
+Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both GEN and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
 
 ### Alpha GEN
 

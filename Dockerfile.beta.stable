@@ -1651,7 +1651,7 @@ ARG WEBTUNNEL_COMMIT=latest-stable
 # Legacy argument name retained: 0 = normal parallel Tor build; 1 = diagnostic single-threaded build.
 ARG PGO_SINGLE_THREAD=0
 ARG TOR_BUILD_JOBS=16
-ARG MEMORY_HARDENING=0
+ARG MEMORY_HARDENING=1
 ARG LOCALITY=0
 # Optional GCC optimizer records for supported C/C++ components; these are diagnostics, not PGO profiles.
 ARG PGO_OPT_RECORD

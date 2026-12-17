@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-17 | COMMON / BUILD / SECURITY | implemented | Enabled Tor memory hardening by default. LTO locality remains opt-in due to high compilation memory requirements. |
 | 2026-12-17 | PGO | implemented | Extended `merge.ps1` to merge compatible Tor functions alongside libraries. Validated both targets. |
 | 2026-12-17 | COMMON / PGO | temporary | Partial PGO profile mismatches following hardening and optimization changes. Profile regeneration pending. |
 | 2026-12-16 | COMMON / BUILD / SECURITY | implemented | Added register clearing, NULL-check retention, Tor IPA-PTA, XZ unroll-and-jam disablement and configurable Tor build jobs. |
@@ -117,7 +118,7 @@ Experimental Tor LTO locality (`-fipa-reorder-for-locality`) is enabled only wit
 | glibc stack protection | `--enable-stack-protector=strong` | glibc |
 | glibc fortification | `--enable-fortify-source=3` | glibc |
 | glibc immediate binding | `--enable-bind-now` | glibc |
-| Memory access checks (experimental) | `-fsanitize=bounds,object-size` + `-fsanitize-trap=bounds,object-size` | Tor (`MEMORY_HARDENING=1` only) |
+| Memory access checks | `-fsanitize=bounds,object-size` + `-fsanitize-trap=bounds,object-size` | Tor (enabled by default) |
 
 Hardening flags verified against build logs. Component-specific overrides and assembly exceptions apply. CET enforcement requires compatible hardware and OS support.
 
