@@ -48,10 +48,11 @@ Thumbs.db
 
 torrc
 torrc.local
-compose.override.yml
-compose.override.yaml
-docker-compose.override.yml
-docker-compose.override.yaml
+compose*.yaml
+compose*.yml
+docker-compose*.yaml
+docker-compose*.yml
+!examples/compose.*.yaml
 
 # Tor identity keys
 secret_id_key

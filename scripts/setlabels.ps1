@@ -59,7 +59,9 @@ if ($refs.Count -ne 1 -or $commits.Count -ne 1 -or $expected.Count -ne 1 -or $co
 }
 
 # Compare the actual executable and embedded logs with the supplied ZIP.
-$live = docker run --rm --entrypoint /usr/bin/tor $Image --version
+$originalId = docker image inspect --format '{{.Id}}' $Image
+if ($LASTEXITCODE -ne 0 -or -not $originalId) { throw "Cannot inspect $Image" }
+$live = docker run --rm --entrypoint /usr/bin/tor $originalId --version
 if ($LASTEXITCODE -ne 0) { throw "Cannot verify Tor version in $Image" }
 $liveText = $live -join "`n"
 $liveVersion = [regex]::Match($liveText, '(?m)^Tor version (\S+) \(git-([0-9a-f]{7,40})\)')
@@ -67,7 +69,7 @@ if (-not $liveVersion.Success -or $liveVersion.Groups[1].Value -cne $tor.Groups[
     throw 'Tor executable does not match supplied logs. Image unchanged.'
 }
 $zipHash = (Get-FileHash -LiteralPath $LogZip -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
-$embedded = docker run --rm --entrypoint sh $Image -c 'for f in /build-logs/pgo-build-logs.zip /build-logs/build-logs.zip; do if [ -f "$f" ]; then sha256sum "$f"; fi; done'
+$embedded = docker run --rm --entrypoint sh $originalId -c 'for f in /build-logs/pgo-build-logs.zip /build-logs/build-logs.zip; do if [ -f "$f" ]; then sha256sum "$f"; fi; done'
 if ($LASTEXITCODE -ne 0 -or -not @($embedded | Where-Object { $_ -match ('^' + $zipHash + '\s') }).Count) {
     throw 'Supplied ZIP does not match embedded build logs. Image unchanged.'
 }
@@ -90,10 +92,10 @@ $labels = [ordered]@{
     'org.opencontainers.image.version'    = $tor.Groups[1].Value
 }
 
-$before = docker image inspect --format '{{json .RootFS.Layers}}' $Image
+$before = docker image inspect --format '{{json .RootFS.Layers}}' $originalId
 if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $Image" }
 
-$oldJson = docker image inspect --format '{{json .Config.Labels}}' $Image
+$oldJson = docker image inspect --format '{{json .Config.Labels}}' $originalId
 if ($LASTEXITCODE -ne 0) { throw "Cannot inspect labels: $Image" }
 $oldLabels = $oldJson | ConvertFrom-Json -ErrorAction Stop
 foreach ($key in $labels.Keys) {
@@ -103,19 +105,53 @@ foreach ($key in $labels.Keys) {
 }
 
 # Metadata-only build: inherit the image and replace only the selected labels.
-$dockerfile = @("FROM $Image") + @(
-    foreach ($key in $labels.Keys) { 'LABEL {0}="{1}"' -f $key, $labels[$key] }
-)
-($dockerfile -join "`n") | docker buildx build --load --pull=false --provenance=false -t $Image -
-if ($LASTEXITCODE -ne 0) { throw "Metadata build failed: $Image" }
+$stagingId = [Guid]::NewGuid().ToString('N')
+$sourceTag = "webtunnel-label-staging:${stagingId}-source"
+$candidateTag = "webtunnel-label-staging:${stagingId}-result"
 
-$after = docker image inspect --format '{{json .RootFS.Layers}}' $Image
-if ($LASTEXITCODE -ne 0 -or $before -cne $after) { throw "RootFS verification failed: $Image" }
-$actualJson = docker image inspect --format '{{json .Config.Labels}}' $Image
-if ($LASTEXITCODE -ne 0) { throw "Cannot inspect labels: $Image" }
-$actual = $actualJson | ConvertFrom-Json -ErrorAction Stop
-foreach ($key in $labels.Keys) {
-    if ($actual.$key -cne $labels[$key]) { throw "Label verification failed: $key" }
-    Write-Host "$key = $($labels[$key])"
+try {
+    docker image tag $originalId $sourceTag
+    if ($LASTEXITCODE -ne 0) { throw "Cannot create staging source tag" }
+
+    $dockerfile = @("FROM $sourceTag") + @(
+        foreach ($key in $labels.Keys) { 'LABEL {0}="{1}"' -f $key, $labels[$key] }
+    )
+    ($dockerfile -join "`n") | docker buildx build --load --pull=false --provenance=false -t $candidateTag -
+    if ($LASTEXITCODE -ne 0) { throw "Metadata build failed: $Image" }
+
+    $candidateId = docker image inspect --format '{{.Id}}' $candidateTag
+    if ($LASTEXITCODE -ne 0 -or -not $candidateId) { throw "Cannot inspect staging image" }
+
+    $after = docker image inspect --format '{{json .RootFS.Layers}}' $candidateId
+    if ($LASTEXITCODE -ne 0 -or $before -cne $after) { throw "RootFS verification failed: $Image" }
+    $actualJson = docker image inspect --format '{{json .Config.Labels}}' $candidateId
+    if ($LASTEXITCODE -ne 0) { throw "Cannot inspect staging labels: $Image" }
+    $actual = $actualJson | ConvertFrom-Json -ErrorAction Stop
+    foreach ($key in $labels.Keys) {
+        if ($actual.$key -cne $labels[$key]) { throw "Label verification failed: $key" }
+        Write-Host "$key = $($labels[$key])"
+    }
+
+    $currentId = docker image inspect --format '{{.Id}}' $Image
+    if ($LASTEXITCODE -ne 0 -or $currentId -cne $originalId) {
+        throw "Original image tag changed during metadata update: $Image"
+    }
+
+    docker image tag $candidateId $Image
+    if ($LASTEXITCODE -ne 0) { throw "Cannot replace image tag: $Image" }
+
+    $publishedId = docker image inspect --format '{{.Id}}' $Image
+    if ($LASTEXITCODE -ne 0 -or $publishedId -cne $candidateId) {
+        throw "Final tag verification failed: $Image"
+    }
+}
+finally {
+    foreach ($tag in @($candidateTag, $sourceTag)) {
+        docker image inspect $tag 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            docker image rm $tag | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Cannot remove staging tag: $tag" }
+        }
+    }
 }
 Write-Host "OK: $Image labels updated; RootFS layers unchanged."

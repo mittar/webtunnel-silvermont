@@ -182,7 +182,7 @@ Adjust test parallelism and timeouts:
 | `PGO_MIN_PROFILE_COUNT` | `100` | Profile-use builds | Minimum accepted Tor profile count |
 | `PGO_SINGLE_THREAD` | `0` | All variants | `1` selects single-threaded Tor compilation for diagnostics |
 | `TOR_BUILD_JOBS` | `16` | All variants | Parallel Tor compilation jobs, including the clean test build |
-| `MEMORY_HARDENING` | `0` | All variants | Experimental: `1` enables Tor bounds and object-size checks in trap mode |
+| `MEMORY_HARDENING` | `1` | All variants | Enables Tor bounds and object-size checks in trap mode |
 | `LOCALITY` | `0` | Alpha TEST, Beta EXPORT, Stable | Experimental: `1` enables `-fipa-reorder-for-locality` at Tor LTO link time |
 | `TOR_DEBUG_SYMBOLS` | `0` | All variants | Selects the Tor debug-symbol configuration |
 | `INTEGRATED_STACK_REV` | `2` | All variants | Internal integrated-stack revision argument |
@@ -195,7 +195,7 @@ Use `--build-arg TOR_BUILD_JOBS=8` to reduce Tor compilation concurrency. `PGO_S
 
 Experimental locality is disabled by default and unavailable in GEN. Enable it with `--build-arg LOCALITY=1`. It may substantially increase link time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Runtime performance gains are not yet established.
 
-Experimental Tor memory hardening is disabled by default for now. Enable it with `--build-arg MEMORY_HARDENING=1` to add `-fsanitize=bounds,object-size` and `-fsanitize-trap=bounds,object-size` to Tor compilation and linking, including the clean test build. Detected violations terminate Tor without requiring `libubsan` for these checks. Use fresh matching PGO profiles with the same setting in GEN and profile-use builds. Runtime performance impact is not yet established.
+Tor memory hardening is enabled by default. It adds `-fsanitize=bounds,object-size` and `-fsanitize-trap=bounds,object-size` to Tor compilation and linking, including the clean test build. Disable it with `--build-arg MEMORY_HARDENING=0`. Detected violations terminate Tor without requiring `libubsan` for these checks. Use fresh matching PGO profiles with the same setting in GEN and profile-use builds. Runtime performance impact is not yet established.
 
 `NO_MISMATCH=1` does not repair incompatible profiles.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
@@ -250,6 +250,8 @@ For Tor, `TOR_REF` selects the source branch, while `TOR_COMMIT` pins the exact 
 When overriding source revisions, keep the corresponding reference and commit arguments consistent.
 Changing source revisions may require collecting new compatible PGO profiles.
 
+All variants verify the downloaded or cached Go toolchain archive against the official SHA256 checksum before extraction.
+
 Additional metadata arguments are documented in the following OCI image metadata section.
 
 ## OCI image metadata
@@ -277,9 +279,9 @@ Pass these with `--build-arg NAME=value` when the values are known. By default, 
 
 ### Post-build metadata updates
 
-Use [setlabels.ps1](scripts/setlabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts the actual Tor, OpenSSL and GCC versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
+Use [setlabels.ps1](scripts/setlabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts actual component versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
 
-The script updates seven selected labels on the local image and verifies that its RootFS layers remain unchanged. Other labels, including the eight additional dependency version labels, are inherited from the original image. Supply the corresponding `BUILD_*_VERSION` arguments at build time to replace their default build-log references. The image ID may change because its configuration metadata changes.
+The script updates 15 selected labels using a temporary image tag and verifies the labels and unchanged RootFS layers before replacing the original tag. Other labels are inherited from the original image. Supply the corresponding `BUILD_*_VERSION` arguments at build time to replace their default build-log references. The image ID may change because its configuration metadata changes.
 
 Run the following release workflows from the repository root. Stop the release workflow if the metadata update fails.
 

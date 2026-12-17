@@ -1529,10 +1529,16 @@ RUN --mount=type=cache,id=tor-go-archives,target=/var/cache/tor-go,sharing=locke
     [[ "${GO_VERSION}" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]] && \
     echo "Installing ${GO_VERSION}" && \
     GO_ARCHIVE="/var/cache/tor-go/${GO_VERSION}.linux-amd64.tar.gz" && \
+    GO_SHA256="$(curl -fsSL --retry 3 'https://go.dev/dl/?mode=json&include=all' | python3 -c 'import json, sys; matches = [f["sha256"] for r in json.load(sys.stdin) if r["version"] == sys.argv[1] and r["stable"] for f in r["files"] if f["filename"] == sys.argv[1] + ".linux-amd64.tar.gz"]; sys.exit("Missing or ambiguous Go archive checksum") if len(matches) != 1 else print(matches[0])' "${GO_VERSION}")" && \
+    [[ "${GO_SHA256}" =~ ^[0-9a-f]{64}$ ]] && \
     if [ ! -s "${GO_ARCHIVE}" ]; then \
         curl -fL --retry 3 "https://go.dev/dl/${GO_VERSION}.linux-amd64.tar.gz" \
             -o "${GO_ARCHIVE}.partial" && \
         mv "${GO_ARCHIVE}.partial" "${GO_ARCHIVE}"; \
+    fi && \
+    if ! printf '%s  %s\n' "${GO_SHA256}" "${GO_ARCHIVE}" | sha256sum --check --strict -; then \
+        rm -f "${GO_ARCHIVE}"; \
+        exit 1; \
     fi && \
     cp "${GO_ARCHIVE}" /tmp/go.tar.gz
 

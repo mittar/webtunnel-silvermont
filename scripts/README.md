@@ -103,7 +103,7 @@ Run from the repository root after exporting the corresponding build-log ZIP:
 .\scripts\setlabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
 ```
 
-The script reads `tor-tests.log`, `runtime-validation.log` and `tor-source.log` from the supplied ZIP archive.
+The script reads `tor-tests.log`, `runtime-validation.log`, `tor-source.log`, `tcmalloc-build.log`, `webtunnel-source.log` and the variant-specific WebTunnel build log (`go-pgo-build.log`, `webtunnel-pgo-build.log` or `webtunnel-build.log`) from the supplied ZIP archive.
 
 It updates the following labels:
 
@@ -114,10 +114,18 @@ It updates the following labels:
 - `io.github.mittar.openssl.version`
 - `io.github.mittar.gcc.version`
 - `io.github.mittar.gcc.package.version`
+- `io.github.mittar.libevent.version`
+- `io.github.mittar.glibc.version`
+- `io.github.mittar.zlib.version`
+- `io.github.mittar.xz.version`
+- `io.github.mittar.zstd.version`
+- `io.github.mittar.gperftools.version`
+- `io.github.mittar.webtunnel.version`
+- `io.github.mittar.go.version`
 
 Before updating the image, the script verifies source commit consistency, the Tor executable version and commit, and the SHA256 hash of the embedded build-log ZIP.
 
-The script performs a metadata-only build, replaces the specified local image tag and verifies the updated labels and unchanged RootFS layers. The image ID may change. Other labels are inherited from the original image.
+The script performs a metadata-only build under a temporary image tag, verifies the updated labels and unchanged RootFS layers, and only then replaces the specified local image tag. Temporary tags are cleaned up. The image ID may change. Other labels are inherited from the original image.
 
 Run the script before release tagging and TAR export. Do not continue the release workflow if verification fails. The script does not publish images to Docker Hub.
 
