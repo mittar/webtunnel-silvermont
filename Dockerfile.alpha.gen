@@ -2892,7 +2892,7 @@ RUN set -euo pipefail; \
 # COLLECTION RUNTIME BASE
 # ==========================================
 
-FROM thetorproject/webtunnel-bridge:latest AS runtime-base
+FROM debian:trixie-slim AS runtime-base
 
 ARG TOR_DEBUG_SYMBOLS
 
@@ -2904,14 +2904,27 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update --error-on=any && \
-    DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y && \
-    apt-get install -y --no-install-recommends \
+    set -euo pipefail; \
+    apt-get update --error-on=any; \
+    DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         bash \
+        ca-certificates \
         $(if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then echo binutils; fi) \
-        grep \
-    && \
-    rm -rf /var/lib/apt/lists/*
+        grep; \
+    rm -rf /var/lib/apt/lists/*; \
+    if grep -Eq '^[^:]*:[^:]*:101:' /etc/passwd; then \
+        echo 'ERROR: UID 101 is already occupied in the runtime base' >&2; \
+        exit 1; \
+    fi; \
+    if grep -Eq '^[^:]*:[^:]*:65538:' /etc/group; then \
+        echo 'ERROR: GID 65538 is already occupied in the runtime base' >&2; \
+        exit 1; \
+    fi; \
+    printf 'debian-tor:x:65538:\n' >> /etc/group; \
+    printf 'debian-tor:x:101:65538:Tor daemon:/var/lib/tor:/usr/sbin/nologin\n' >> /etc/passwd; \
+    mkdir -p /var/lib/tor /var/log/tor /etc/tor /usr/local/share/tor /build-logs; \
+    chown -R 101:65538 /var/lib/tor /var/log/tor /etc/tor /usr/local/share/tor
 
 # Both validation and the final collection image inherit this exact upgraded
 # runtime filesystem.

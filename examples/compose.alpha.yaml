@@ -12,7 +12,7 @@ services:
     cap_drop:
       - ALL
     tmpfs:
-      - /etc/tor:rw,noexec,nosuid,size=1m,uid=101,gid=101,mode=0750
+      - /etc/tor:rw,noexec,nosuid,size=1m,uid=101,gid=65538,mode=0750
     environment:
       - NICKNAME=ExampleAlpha
       - PT_PORT=127.0.0.1:14000
@@ -32,7 +32,7 @@ services:
       # - WEBTUNNELV_ClientPreferIPv6ORPort=1
     volumes:
       - webtunnel-alpha-state:/var/lib/tor
-    user: "101:101"
+    user: "101:65538"
 
 volumes:
   webtunnel-alpha-state:
