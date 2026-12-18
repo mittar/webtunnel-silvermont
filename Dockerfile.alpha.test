@@ -18,11 +18,11 @@
 # ==========================================
 
 ARG OPENSSL_REF=master
-ARG OPENSSL_COMMIT=becd972a33fbb6baa20776a32970440276a4b9b9
+ARG OPENSSL_COMMIT=3288865622d88a81e97c387b3e2a8d9223969c37
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=aa7ff3febfa24bea9eb988aa7dc4dd4607fbf9b3
+ARG GLIBC_COMMIT=fb7db2037eaa94dca387afc38781f5782e86a78e
 ARG ZLIB_REF=develop
 ARG ZLIB_COMMIT=cdc4c87c9882a012ff7ab1f7d3df1867ae21c64f
 ARG XZ_REF=master
@@ -643,6 +643,13 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         if [ "${PGO_OPT_RECORD}" = "1" ]; then GLIBC_PGO_FLAGS+=" -fsave-optimization-record"; fi; \
         test -s /var/lib/tor/glibc-pgo/build-glibc/nss/getaddrinfo.gcda; \
+        # Keep new libc and libm PIC objects separate; do not instrument IFUNC dispatchers.
+        GLIBC_PGO_EXTRA_C=(time/clock_gettime string/strlcpy string/strlcat string/strtok_r string/strspn-generic string/strspn-sse4); \
+        GLIBC_PGO_EXTRA_MATH=(math/e_log2 math/e_log2-fma math/s_log1p math/s_log1p-fma math/s_expm1 math/s_expm1-fma); \
+        # The expanded profile-use build must not silently use the previous, smaller scope.
+        for rel in "${GLIBC_PGO_EXTRA_C[@]}" "${GLIBC_PGO_EXTRA_MATH[@]}"; do \
+            test -s "/var/lib/tor/glibc-pgo/build-glibc/${rel}.gcda" || { echo "ERROR: missing expanded glibc profile ${rel}.gcda; collect with the matching Alpha GEN" >&2; exit 1; }; \
+        done; \
         test ! -e configparms; \
         { \
             for obj in socket socketpair connect bind listen accept accept4 send sendto sendmsg recv recvfrom recvmsg getsockopt setsockopt getpeername getsockname shutdown poll ppoll epoll_wait epoll_pwait epoll_ctl epoll_create epoll_create1 getaddrinfo getnameinfo inet_pton inet_ntop; do \
@@ -650,6 +657,12 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
             done; \
             for obj in e_exp e_exp-avx e_exp-fma e_exp-fma4 e_log e_log-avx e_log-fma e_log-fma4 e_pow e_pow-fma e_pow-fma4 e_pow-avx; do \
                 printf 'CFLAGS-%s.os += %s %s\n' "${obj}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
+            done; \
+            for rel in "${GLIBC_PGO_EXTRA_C[@]}"; do \
+                printf 'CFLAGS-%s.os += %s\n' "${rel##*/}" "${GLIBC_PGO_FLAGS}"; \
+            done; \
+            for rel in "${GLIBC_PGO_EXTRA_MATH[@]}"; do \
+                printf 'CFLAGS-%s.os += %s %s\n' "${rel##*/}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
             done; \
             printf '%s\n' 'CFLAGS-getaddrinfo.os += -Werror=missing-profile'; \
         } > configparms; \
@@ -665,6 +678,11 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         test -s /build-glibc/nss/getaddrinfo.os; \
         readelf -Ws /build-glibc/nss/getaddrinfo.os > /tmp/glibc-pgo-object-symbols; \
         if grep -q __gcov_init /tmp/glibc-pgo-object-symbols; then echo "ERROR: GEN instrumentation in TEST object"; exit 1; fi; \
+        for rel in "${GLIBC_PGO_EXTRA_C[@]}" "${GLIBC_PGO_EXTRA_MATH[@]}"; do \
+            test -s "/build-glibc/${rel}.os" || { echo "ERROR: missing selected glibc object ${rel}.os" >&2; exit 1; }; \
+            readelf -Ws "/build-glibc/${rel}.os" > /tmp/glibc-pgo-object-symbols; \
+            if grep -q __gcov_ /tmp/glibc-pgo-object-symbols; then echo "ERROR: GEN instrumentation in TEST object ${rel}.os" >&2; exit 1; fi; \
+        done; \
         rm -f /tmp/glibc-pgo-object-symbols; \
         echo "GLIBC build: PASS"; \
         if [ "${RUN_TESTS}" = "1" ]; then \
@@ -691,11 +709,14 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         glibc_make install; \
         echo "GLIBC install: PASS"; \
         test -x "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
+        readelf -Ws "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" > /tmp/glibc-pgo-loader-symbols; \
+        if grep -q __gcov_ /tmp/glibc-pgo-loader-symbols; then echo "ERROR: GCOV instrumentation in glibc loader" >&2; exit 1; fi; \
+        rm -f /tmp/glibc-pgo-loader-symbols; \
         test -s "${GLIBC_PREFIX}/lib/libc.so.6"; \
         GLIBC_ACTUAL="$("${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --version | sed -n '1p')"; \
         echo "Installed loader: ${GLIBC_ACTUAL}"; \
         echo "GLIBC SELECTIVE PGO SMOKE TEST"; \
-        printf '%s' 'I2luY2x1ZGUgPHN5cy9zb2NrZXQuaD4KI2luY2x1ZGUgPG5ldGRiLmg+CiNpbmNsdWRlIDxtYXRoLmg+CiNpbmNsdWRlIDx1bmlzdGQuaD4KI2luY2x1ZGUgPHN0cmluZy5oPgppbnQgbWFpbih2b2lkKSB7CiAgICBzdHJ1Y3QgYWRkcmluZm8gaGludHMgPSB7MH0sICpyZXMgPSAwOwogICAgaW50IGZkWzJdOyBjaGFyIGMgPSAwOwogICAgdm9sYXRpbGUgZG91YmxlIHggPSAxLjI1LCB5ID0gMi41OwogICAgdm9sYXRpbGUgZG91YmxlIHYgPSBleHAoeCkgKyBsb2coeSkgKyBwb3coeCx5KTsKICAgIGhpbnRzLmFpX2ZhbWlseSA9IEFGX0lORVQ7CiAgICBoaW50cy5haV9zb2NrdHlwZSA9IFNPQ0tfU1RSRUFNOwogICAgaGludHMuYWlfZmxhZ3MgPSBBSV9OVU1FUklDSE9TVCB8IEFJX05VTUVSSUNTRVJWOwogICAgaWYgKGdldGFkZHJpbmZvKCIxMjcuMC4wLjEiLCAiNDQzIiwgJmhpbnRzLCAmcmVzKSAhPSAwKSByZXR1cm4gMTsKICAgIGZyZWVhZGRyaW5mbyhyZXMpOwogICAgaWYgKHNvY2tldHBhaXIoQUZfVU5JWCwgU09DS19TVFJFQU0sIDAsIGZkKSAhPSAwKSByZXR1cm4gMjsKICAgIGlmIChzZW5kKGZkWzBdLCAiWCIsIDEsIDApICE9IDEgfHwgcmVjdihmZFsxXSwgJmMsIDEsIDApICE9IDEpIHJldHVybiAzOwogICAgY2xvc2UoZmRbMF0pOyBjbG9zZShmZFsxXSk7CiAgICByZXR1cm4gYyAhPSAnWCcgfHwgISh2ID4gMCk7Cn0K' | base64 -d > /tmp/glibc-pgo-smoke.c; \
+        printf '%s' 'I2RlZmluZSBfR05VX1NPVVJDRQojaW5jbHVkZSA8c3lzL3NvY2tldC5oPgojaW5jbHVkZSA8bmV0ZGIuaD4KI2luY2x1ZGUgPG1hdGguaD4KI2luY2x1ZGUgPHVuaXN0ZC5oPgojaW5jbHVkZSA8c3RyaW5nLmg+CiNpbmNsdWRlIDx0aW1lLmg+CmludCBtYWluKHZvaWQpIHsKICAgIHN0cnVjdCBhZGRyaW5mbyBoaW50cyA9IHswfSwgKnJlcyA9IDA7CiAgICBpbnQgZmRbMl07IGNoYXIgYyA9IDA7CiAgICB2b2xhdGlsZSBkb3VibGUgeCA9IDEuMjUsIHkgPSAyLjU7CiAgICB2b2xhdGlsZSBkb3VibGUgdiA9IGV4cCh4KSArIGxvZyh5KSArIHBvdyh4LHkpOwogICAgaGludHMuYWlfZmFtaWx5ID0gQUZfSU5FVDsKICAgIGhpbnRzLmFpX3NvY2t0eXBlID0gU09DS19TVFJFQU07CiAgICBoaW50cy5haV9mbGFncyA9IEFJX05VTUVSSUNIT1NUIHwgQUlfTlVNRVJJQ1NFUlY7CiAgICBpZiAoZ2V0YWRkcmluZm8oIjEyNy4wLjAuMSIsICI0NDMiLCAmaGludHMsICZyZXMpICE9IDApIHJldHVybiAxOwogICAgZnJlZWFkZHJpbmZvKHJlcyk7CiAgICBpZiAoc29ja2V0cGFpcihBRl9VTklYLCBTT0NLX1NUUkVBTSwgMCwgZmQpICE9IDApIHJldHVybiAyOwogICAgaWYgKHNlbmQoZmRbMF0sICJYIiwgMSwgMCkgIT0gMSB8fCByZWN2KGZkWzFdLCAmYywgMSwgMCkgIT0gMSkgcmV0dXJuIDM7CiAgICBjbG9zZShmZFswXSk7IGNsb3NlKGZkWzFdKTsKICAgIGlmIChjICE9ICdYJyB8fCAhKHYgPiAwKSkgcmV0dXJuIDQ7CiAgICBzdHJ1Y3QgdGltZXNwZWMgdHM7CiAgICBpZiAoY2xvY2tfZ2V0dGltZShDTE9DS19NT05PVE9OSUMsICZ0cykgIT0gMCB8fAogICAgICAgIGNsb2NrX2dldHRpbWUoQ0xPQ0tfTU9OT1RPTklDX0NPQVJTRSwgJnRzKSAhPSAwKSByZXR1cm4gNTsKICAgIGNoYXIgdGV4dFsxNl0sIHRva2Vuc1tdID0gIixhYmMsZGVmIiwgKnNhdmUgPSBOVUxMOwogICAgaWYgKHN0cmxjcHkodGV4dCwgImFiYyIsIHNpemVvZih0ZXh0KSkgIT0gMyB8fAogICAgICAgIHN0cmxjYXQodGV4dCwgIlgiLCBzaXplb2YodGV4dCkpICE9IDQgfHwgc3RyY21wKHRleHQsICJhYmNYIikgIT0gMCkgcmV0dXJuIDY7CiAgICBpZiAoc3Ryc3BuKHRleHQsICJhYmMiKSAhPSAzKSByZXR1cm4gNzsKICAgIGNoYXIgKnQgPSBzdHJ0b2tfcih0b2tlbnMsICIsIiwgJnNhdmUpOwogICAgaWYgKCF0IHx8IHN0cmNtcCh0LCAiYWJjIikgIT0gMCkgcmV0dXJuIDg7CiAgICB0ID0gc3RydG9rX3IoTlVMTCwgIiwiLCAmc2F2ZSk7CiAgICBpZiAoIXQgfHwgc3RyY21wKHQsICJkZWYiKSAhPSAwIHx8IHN0cnRva19yKE5VTEwsICIsIiwgJnNhdmUpICE9IE5VTEwpIHJldHVybiA5OwogICAgdm9sYXRpbGUgZG91YmxlIGEgPSBsb2cyKHkpLCBiID0gbG9nMXAoeCksIGQgPSBleHBtMSh4KTsKICAgIGlmICghKGEgPiAxLjAgJiYgYSA8IDIuMCAmJiBiID4gMC4wICYmIGQgPiAwLjApKSByZXR1cm4gMTA7CiAgICByZXR1cm4gMDsKfQo=' | base64 -d > /tmp/glibc-pgo-smoke.c; \
         gcc-16 -O2 -fno-builtin /tmp/glibc-pgo-smoke.c -Wl,--no-as-needed -lm -o /tmp/glibc-pgo-smoke; \
         rm -rf /tmp/glibc-pgo-smoke-data; \
         mkdir -p /tmp/glibc-pgo-smoke-data; \
@@ -709,7 +730,7 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
             echo "GLIBC_COMMIT ${GLIBC_COMMIT}"; \
             echo "GLIBC_SOURCE ${GLIBC_SOURCE}"; \
             echo "PGO_MODE selective-use"; \
-            echo "PGO_SCOPE selected_network_and_math_PIC_objects"; \
+            echo "PGO_SCOPE selected_network_time_string_and_math_PIC_objects"; \
             echo "CPU silvermont"; \
             echo "CFLAGS ${GLIBC_CFLAGS}"; \
             echo "DYNAMIC_LOADER ${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
