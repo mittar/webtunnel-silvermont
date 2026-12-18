@@ -82,7 +82,11 @@ python3 normpgo.py --targetdir beta/pgo
 
 ## stats.py
 
-Requires Python 3.10+; `orjson` is optional. Run from the Alpha or Beta workspace containing the profile-use build-log ZIP, matching GEN build-log ZIP (or GEN image TAR), and exact PGO input used for the profile-use build. The default input is `alpha-test-build-logs.zip` for Alpha and `beta-export-build-logs.zip` for Beta.
+Requires Python 3.10+; `orjson` is optional. Run from the Alpha or Beta workspace containing the profile-use build-log ZIP, matching GEN build-log ZIP (or GEN image TAR), and exact PGO input used for the profile-use build.
+
+For full analysis, GEN builds must use `--build-arg PGO_GCOV_NOTES=1` and profile-use builds must use `--build-arg PGO_OPT_RECORD=1`.
+
+By default, the script selects the first existing matching TEST or EXPORT build-log ZIP, in that order. Use `--input` to override the automatic selection.
 
 ```powershell
 py -3 stats.py --require-lto
