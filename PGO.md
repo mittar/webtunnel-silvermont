@@ -204,11 +204,11 @@ Expand-Archive -LiteralPath .\alpha-test-build-logs.zip -DestinationPath .\alpha
 ### Beta
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 -t beta:export -f Dockerfile.beta.export .
-docker run --rm --entrypoint /usr/bin/tor beta:export --version
-docker save beta:export -o beta_analysis.tar
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:export -c 'cp /build-logs/pgo-build-logs.zip /out/beta-analysis-build-logs.zip'
-Expand-Archive -LiteralPath .\beta-analysis-build-logs.zip -DestinationPath .\beta-analysis-analysis -Force
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 -t beta:test -f Dockerfile.beta.test .
+docker run --rm --entrypoint /usr/bin/tor beta:test --version
+docker save beta:test -o beta_test.tar
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:test -c 'cp /build-logs/pgo-build-logs.zip /out/beta-test-build-logs.zip'
+Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-test-analysis -Force
 ```
 
 ### Review analysis results
@@ -220,11 +220,11 @@ Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
 
 # Run from the scripts directory; select the matching workspace:
 py -3 stats.py --root 'C:\Work\Alpha' --require-lto
-# Explicit --input selects the separate analysis archive regardless of default selection:
-py -3 stats.py --root 'C:\Work\Beta' --input 'C:\Work\Beta\beta-analysis-build-logs.zip' --require-lto
+# Explicit --input selects the requested archive regardless of default selection:
+py -3 stats.py --root 'C:\Work\Beta' --input 'C:\Work\Beta\beta-test-build-logs.zip' --require-lto
 ```
 
-Without `--input`, `stats.py` selects the first existing archive in the matching workspace: `alpha-test-build-logs.zip` then `alpha-export-build-logs.zip`, or `beta-test-build-logs.zip` then `beta-export-build-logs.zip`. Explicit `--input` always overrides this selection. The selected archive must still contain the optimizer records required for full analysis; an EXPORT build made with `PGO_OPT_RECORD=0` does not become an analytical build merely by being selected.
+Without `--input`, `stats.py` selects the first existing archive in the matching workspace: `alpha-test-build-logs.zip` then the legacy `alpha-export-build-logs.zip`, or `beta-test-build-logs.zip` then the legacy `beta-export-build-logs.zip`. Explicit `--input` always overrides this selection. The selected archive must contain the optimizer records required for full analysis. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
 
 Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
 

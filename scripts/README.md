@@ -70,12 +70,12 @@ Requires Python 3.10+; `orjson` is optional. Run from the Alpha or Beta workspac
 
 For full analysis, GEN builds must use `--build-arg PGO_GCOV_NOTES=1` and profile-use builds must use `--build-arg PGO_OPT_RECORD=1`.
 
-By default, the script selects the first existing matching TEST or EXPORT build-log ZIP, in that order. Use `--input` to override the automatic selection.
+By default, the script selects the matching TEST build-log ZIP, falling back to legacy EXPORT archives. Use `--input` to override the automatic selection.
 
 ```powershell
 py -3 stats.py --require-lto
 py -3 stats.py --root 'C:\Work\Alpha' --require-lto
-py -3 stats.py --root 'C:\Work\Beta' --input beta-analysis-build-logs.zip --require-lto
+py -3 stats.py --root 'C:\Work\Beta' --input beta-test-build-logs.zip --require-lto
 ```
 
 Use `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against `--root`. The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics, GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
@@ -124,8 +124,8 @@ Requires Windows PowerShell 5.1+ and Docker with Linux containers and Buildx. Th
 Run from the repository root after exporting the corresponding build-log ZIP:
 
 ```powershell
-.\scripts\setlabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
-.\scripts\setlabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
+.\scripts\setlabels.ps1 -Image alpha:test -LogZip alpha-test-build-logs.zip
+.\scripts\setlabels.ps1 -Image beta:test -LogZip beta-test-build-logs.zip
 .\scripts\setlabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
 ```
 

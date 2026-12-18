@@ -12,7 +12,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 | BETA | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `maint-0.4.9` |
 | STABLE | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | Stable releases; Tor-only PGO and LTO in December 2026 |
 
-**Builds:** GEN = PGO profile generation; TEST / EXPORT = full PGO builds separated for testing and production; STABLE = Tor-only PGO build. FINAL = historical designation.
+**Builds:** GEN = PGO profile generation; TEST = full PGO builds for analysis and production; STABLE = Tor-only PGO build. FINAL and EXPORT = historical designations.
 
 **Status:** fixed = correction; implemented = change; verified = recorded evidence; discussion = unconfirmed proposal or investigation; undetermined = unknown date or channel.
 
@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-18 | COMMON / BUILD / DOCS | implemented | Unified Alpha and Beta full-PGO builds under TEST naming. |
 | 2026-12-18 | PGO / TOOLS | implemented | Extended `sanitizepgo.py` to Go pprof and retained ZIP entry attributes; renamed `merge.py` to `mergepgo.py` and removed `merge.ps1`. |
 | 2026-12-18 | COMMON / DOCS | implemented | Documented isolated Docker bridge networking support. |
 | 2026-12-18 | COMMON / RUNTIME | fixed | Standardized AES-NI and PCLMULQDQ runtime checks across all builds. |

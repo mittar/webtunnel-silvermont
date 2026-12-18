@@ -7,7 +7,7 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 | Channel | Docker Hub image | Dockerfile |
 |---|---|---|
 | Alpha | [`mittarovo/webtunnel-bridge:alpha`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.alpha.test` |
-| Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.export` |
+| Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.test` |
 | Stable | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.stable` |
 
 Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Stable uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags.

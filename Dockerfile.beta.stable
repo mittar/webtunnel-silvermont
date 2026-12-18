@@ -2,7 +2,7 @@
 
 # ============================================================
 # BETA STABLE LIBRARIES + TOR-ONLY GCC PGO
-# Tor source defaults to the beta:export commit; library refs and flags are from beta:stable.
+# Tor source defaults to the beta:test commit; library refs and flags are from beta:stable.
 # Input: pgo/build-tor/ (other profile roots are intentionally ignored).
 # WebTunnel Go PGO remains off, as in beta:stable.
 #
@@ -56,7 +56,7 @@ ARG TESTS=0
 
 # Shared compiler and build utilities used by every library and Tor builder in this file.
 # ============================================================
-# TOR-ONLY PROFILE MAPPING (same GCC names as beta:export)
+# TOR-ONLY PROFILE MAPPING (same GCC names as beta:test)
 # ============================================================
 FROM debian:sid-slim AS pgo-map
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -775,7 +775,7 @@ RUN set -euo pipefail; \
 # CUSTOM ZLIB-NG 2.3.x BRANCH (ZLIB_COMPAT; TRACKING LATEST COMMIT)
 #
 # Build a private static libz.a for LTO integration into Tor. Select the same
-# fixed Silvermont SIMD paths as GEN/TEST/EXPORT, without library PGO.
+# fixed Silvermont SIMD paths as GEN/TEST, without library PGO.
 # Build-time helpers use Debian Sid's libc; the production Tor ELF uses the custom
 # glibc 2.44 loader.
 # ============================================================
@@ -1666,7 +1666,7 @@ ARG PGO_MIN_PROFILE_COUNT=100
 ENV TERM=xterm
 
 # Keep code-generation flags aligned with dockerfile.gen.
-# Tor uses beta:export target flags and profile-guided optimization.
+# Tor uses beta:test target flags and profile-guided optimization.
 # The stable libraries retain their own non-PGO flags.
 ENV BASE_CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
 ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"

@@ -82,7 +82,7 @@ The resulting `beta:stable` image is available locally. Follow the [Stable](#sta
 | Dockerfile | Build context inputs |
 |---|---|
 | `Dockerfile.alpha.test` | `pgo/` (including `build-glibc/`), `webtunnel_merged.pprof` |
-| `Dockerfile.beta.export` | `pgo/`, `webtunnel_merged.pprof` |
+| `Dockerfile.beta.test` | `pgo/`, `webtunnel_merged.pprof` |
 | `Dockerfile.beta.stable` | `pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
 
 Sanitized Tor profiles for Stable are available in [pgo/build-tor.zip](pgo/build-tor.zip). Alpha and Beta full PGO builds require locally supplied profiles. Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha GEN. Do not copy Alpha-only glibc profiles into the Beta or Stable build context.
@@ -187,7 +187,7 @@ Adjust test parallelism and timeouts:
 | `PGO_SINGLE_THREAD` | `0` | All variants | `1` selects single-threaded Tor compilation for diagnostics |
 | `TOR_BUILD_JOBS` | `16` | All variants | Parallel Tor compilation jobs, including the clean test build |
 | `MEMORY_HARDENING` | `1` | All variants | Enables Tor bounds and object-size checks in trap mode |
-| `LOCALITY` | `0` | Alpha TEST, Beta EXPORT, Stable | Experimental: `1` enables `-fipa-reorder-for-locality` at Tor LTO link time |
+| `LOCALITY` | `0` | Alpha TEST, Beta TEST, Stable | Experimental: `1` enables `-fipa-reorder-for-locality` at Tor LTO link time |
 | `TOR_DEBUG_SYMBOLS` | `0` | All variants | Selects the Tor debug-symbol configuration |
 | `INTEGRATED_STACK_REV` | `2` | All variants | Internal integrated-stack revision argument |
 
@@ -334,7 +334,7 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  -t alpha:export `
+  -t alpha:test `
   -f Dockerfile.alpha.test .
 ```
 
@@ -350,22 +350,22 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  -t alpha:export `
+  -t alpha:test `
   -f Dockerfile.alpha.test .
 ```
 
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:export -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-export-build-logs.zip'
-.\scripts\setlabels.ps1 -Image alpha:export -LogZip alpha-export-build-logs.zip
-docker tag alpha:export mittarovo/webtunnel-bridge:alpha
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:test -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-test-build-logs.zip'
+.\scripts\setlabels.ps1 -Image alpha:test -LogZip alpha-test-build-logs.zip
+docker tag alpha:test mittarovo/webtunnel-bridge:alpha
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:alpha --version
-docker save mittarovo/webtunnel-bridge:alpha -o alpha_export.tar
-docker run --rm --entrypoint sh alpha:export -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
+docker save mittarovo/webtunnel-bridge:alpha -o alpha_test.tar
+docker run --rm --entrypoint sh alpha:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
-## Beta export
+## Beta
 
 ### Full rebuild
 
@@ -381,8 +381,8 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  -t beta:export `
-  -f Dockerfile.beta.export .
+  -t beta:test `
+  -f Dockerfile.beta.test .
 ```
 
 ### Cached rebuild
@@ -397,19 +397,19 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg NO_MISMATCH=1 `
   --build-arg PGO_OPT_RECORD=0 `
-  -t beta:export `
-  -f Dockerfile.beta.export .
+  -t beta:test `
+  -f Dockerfile.beta.test .
 ```
 
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:export -c 'cp /build-logs/pgo-build-logs.zip /out/beta-export-build-logs.zip'
-.\scripts\setlabels.ps1 -Image beta:export -LogZip beta-export-build-logs.zip
-docker tag beta:export mittarovo/webtunnel-bridge:beta
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:test -c 'cp /build-logs/pgo-build-logs.zip /out/beta-test-build-logs.zip'
+.\scripts\setlabels.ps1 -Image beta:test -LogZip beta-test-build-logs.zip
+docker tag beta:test mittarovo/webtunnel-bridge:beta
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:beta --version
-docker save mittarovo/webtunnel-bridge:beta -o beta_export.tar
-docker run --rm --entrypoint sh beta:export -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
+docker save mittarovo/webtunnel-bridge:beta -o beta_test.tar
+docker run --rm --entrypoint sh beta:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
 ## Stable
