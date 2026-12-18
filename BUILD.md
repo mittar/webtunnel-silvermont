@@ -56,26 +56,26 @@ docker buildx build `
   --provenance=false `
   --build-arg TESTS=1 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
-  -t beta:stable `
+  -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
 
 ### 5. Verify the resulting image
 
 ```powershell
-docker image inspect beta:stable
-docker run --rm --entrypoint /usr/bin/tor beta:stable --version
+docker image inspect silvermont:stable
+docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
 ```
 
 ### 6. Export and review build diagnostics
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
 ```
 
 Review the exported build logs for test results and PGO compatibility diagnostics.
 
-The resulting `beta:stable` image is available locally. Follow the [Stable](#stable) section for tagging and exporting the image.
+The resulting `silvermont:stable` image is available locally. Follow the [Stable](#stable) section for tagging and exporting the image.
 
 ## Required local inputs
 
@@ -317,7 +317,7 @@ Run the following release workflows from the repository root. Stop the release w
 Inspect the resulting image:
 
 ```powershell
-docker image inspect beta:stable --format '{{json .Config.Labels}}' | ConvertFrom-Json
+docker image inspect silvermont:stable --format '{{json .Config.Labels}}' | ConvertFrom-Json
 ```
 
 See [helper scripts](scripts/README.md) for metadata updates, profile preparation and analysis.
@@ -432,7 +432,7 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
-  -t beta:stable `
+  -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
 
@@ -448,19 +448,19 @@ docker buildx build `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
-  -t beta:stable `
+  -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
 
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
-.\scripts\setlabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
-docker tag beta:stable mittarovo/webtunnel-bridge:silvermont
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
+.\scripts\setlabels.ps1 -Image silvermont:stable -LogZip beta-stable-build-logs.zip
+docker tag silvermont:stable mittarovo/webtunnel-bridge:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:silvermont --version
 docker save mittarovo/webtunnel-bridge:silvermont -o beta_stable.tar
-docker run --rm --entrypoint sh beta:stable -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
+docker run --rm --entrypoint sh silvermont:stable -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
 ## Release validation

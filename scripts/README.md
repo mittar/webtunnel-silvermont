@@ -126,7 +126,7 @@ Run from the repository root after exporting the corresponding build-log ZIP:
 ```powershell
 .\scripts\setlabels.ps1 -Image alpha:test -LogZip alpha-test-build-logs.zip
 .\scripts\setlabels.ps1 -Image beta:test -LogZip beta-test-build-logs.zip
-.\scripts\setlabels.ps1 -Image beta:stable -LogZip beta-stable-build-logs.zip
+.\scripts\setlabels.ps1 -Image silvermont:stable -LogZip beta-stable-build-logs.zip
 ```
 
 The script reads `tor-tests.log`, `runtime-validation.log`, `tor-source.log`, `tcmalloc-build.log`, `webtunnel-source.log` and the variant-specific WebTunnel build log (`go-pgo-build.log`, `webtunnel-pgo-build.log` or `webtunnel-build.log`) from the supplied ZIP archive.

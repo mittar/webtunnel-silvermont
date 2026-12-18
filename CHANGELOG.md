@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-19 | STABLE / DOCS | implemented | Standardized the local Stable image tag to `silvermont:stable`. |
 | 2026-12-19 | STABLE / BUILD / DOCS | implemented | Renamed `Dockerfile.beta.stable` to `Dockerfile.silvermont.stable`. |
 | 2026-12-18 | COMMON / BUILD / PGO | implemented | Separated Alpha, Beta and Stable PGO inputs into variant directories. |
 | 2026-12-18 | COMMON / BUILD / DOCS | implemented | Unified Alpha and Beta full-PGO builds under TEST naming. |
