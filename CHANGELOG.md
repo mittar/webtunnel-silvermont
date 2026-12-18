@@ -6,11 +6,11 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 ## Docker images and release channels
 
-| Channel | Docker Hub repository | Tor branch |
+| Channel | Docker Hub image | Tor branch |
 |---|---|---|
 | ALPHA | [`mittarovo/webtunnel-bridge:alpha`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `main` (development branch) |
 | BETA | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `maint-0.4.9` |
-| STABLE | [`mittarovo/webtunnel-bridge`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | Stable releases; Tor-only PGO and LTO in December 2026 |
+| STABLE | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | Stable releases; Tor-only PGO and LTO in December 2026 |
 
 **Builds:** GEN = PGO profile generation; TEST / EXPORT = full PGO builds separated for testing and production; STABLE = Tor-only PGO build. FINAL = historical designation.
 
