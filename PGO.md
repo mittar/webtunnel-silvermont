@@ -152,20 +152,20 @@ Alpha and Beta production Dockerfiles use `COPY webtunnel_merged.pprof` from the
 
 Use the published [PGO helper scripts](scripts/README.md) with compatible GCC 16.2 profiles. Stop collection before processing profiles and preserve original exports.
 
-Use [merge.py](scripts/merge.py) on Windows or Linux, including Synology DSM.
+Use [mergepgo.py](scripts/mergepgo.py) on Windows or Linux, including Synology DSM.
 
 Windows:
 
 ```powershell
-py merge.py --target Alpha --ratio 1:1
-py merge.py --target Beta --ratio 1:1
+py mergepgo.py --target Alpha --ratio 1:1
+py mergepgo.py --target Beta --ratio 1:1
 ```
 
 Linux / Synology:
 
 ```sh
-python3 merge.py --target Alpha --ratio 1:1
-python3 merge.py --target Beta --ratio 1:1
+python3 mergepgo.py --target Alpha --ratio 1:1
+python3 mergepgo.py --target Beta --ratio 1:1
 ```
 
 The default workspace is `C:\Work` on Windows, `/volume1/docker` on Synology, and the current directory on other Linux systems when `/volume1/docker` does not exist. Use `--workdir` to override it.
@@ -250,12 +250,12 @@ Check source and compiler compatibility before building; do not suppress genuine
 
 ### Creating sanitized profile archives
 
-Use [sanitizepgo.py](scripts/sanitizepgo.py) to create a sanitized copy of a GCC 16.2 GCDA ZIP archive:
+Use [sanitizepgo.py](scripts/sanitizepgo.py) to create a sanitized copy of a ZIP archive containing GCC 16.2 GCDA and/or symbolized Go pprof profiles:
 
 ```powershell
 py -3 scripts/sanitizepgo.py build-tor.zip build-tor-public.zip
 ```
 
-The script supports Tor and any combination of supported library profiles. It preserves ARC execution counts, indirect-call profiles, function identifiers, checksums and existing summary counters. Other value profiles and first-execution ordering are cleared by default.
+The script processes `.gcda` and `.pprof` files regardless of their location in the archive. For GCDA, it preserves ARC execution counts, indirect-call profiles, function identifiers, checksums and existing summary counters. Other value profiles and first-execution ordering are cleared by default. For pprof, it preserves sample values, stack and symbol data while removing sample labels, build IDs, timestamps, duration, comments and documentation URLs.
 
-The original archive remains unchanged. See [script documentation](scripts/README.md#sanitizepgopy) for supported components and options.
+Archive paths and entry order are preserved; other files are copied without sanitization. Review retained filenames, paths and other files before publication. The original archive remains unchanged. See [script documentation](scripts/README.md#sanitizepgopy) for options and limitations.

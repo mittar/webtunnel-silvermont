@@ -2,24 +2,24 @@
 
 Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Keep original collected profiles, backups and diagnostic archives private. Use sanitized profile archives for public distribution.
 
-## merge.py
+## mergepgo.py
 
 Requires Python 3.7+, Docker with Linux containers, and network access to Debian repositories. Uses `debian:sid-slim`, GCC 16.2 and Python 3 inside the container. No external Python packages are required.
 
 Windows:
 
 ```powershell
-py merge.py --target Alpha --ratio 1:1
-py merge.py --target Beta --ratio 1:1
-py merge.py --target Alpha --ratio 1:1 --workdir 'C:\Work'
+py mergepgo.py --target Alpha --ratio 1:1
+py mergepgo.py --target Beta --ratio 1:1
+py mergepgo.py --target Alpha --ratio 1:1 --workdir 'C:\Work'
 ```
 
 Linux / Synology:
 
 ```sh
-python3 merge.py --target Alpha --ratio 1:1
-python3 merge.py --target Beta --ratio 1:1
-python3 merge.py --target Alpha --ratio 1:1 --workdir /volume1/docker
+python3 mergepgo.py --target Alpha --ratio 1:1
+python3 mergepgo.py --target Beta --ratio 1:1
+python3 mergepgo.py --target Alpha --ratio 1:1 --workdir /volume1/docker
 ```
 
 The default workspace is `C:\Work` on Windows and `/volume1/docker` when present on Linux, otherwise the current directory. Both uppercase and lowercase Alpha/Beta directory names are supported.
@@ -31,22 +31,6 @@ The seven required `build-*` modules and optional `build-glibc/` are scanned. Al
 Linux uses Docker host networking. Windows retains the default Docker network. Failed container runs preserve staging data for diagnostics and leave previous successful output unchanged.
 
 Use original collected profiles rather than previously normalized or merged profiles to avoid additional rounding. Validate the result with a real profile-use build.
-
-## merge.ps1
-
-Legacy Windows PowerShell implementation. Prefer `merge.py` for new workflows.
-
-Requires Windows PowerShell 5.1+, Docker with Linux containers, and network access to Debian repositories. Uses `debian:sid-slim`, GCC 16.2 and Python 3 inside the container. Supports little-endian GCC 16.2 GCDA files only.
-
-```powershell
-.\merge.ps1 -Target Alpha -Ratio '0.5:0.5'
-.\merge.ps1 -Target Beta -Ratio '0.5:0.5'
-.\merge.ps1 -Target Alpha -Ratio '0.5:0.5' -WorkDir 'C:\Work'
-```
-
-The default workspace is `C:\Work`. The first and third commands are equivalent. A custom workspace must already exist and contain `Alpha\pgo` and `Beta\pgo`. Output is written to `PGO-Merged\Alpha` or `PGO-Merged\Beta` under that workspace. Input profiles remain unchanged.
-
-The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`. The same optional glibc and target-only rules apply. This is a custom approximation; validate the result with a real profile-use build.
 
 ## normpgo.py
 
@@ -100,27 +84,16 @@ The audit is diagnostic, not a proof of complete compiler coverage or flag equiv
 
 ## sanitizepgo.py
 
-Requires Python 3.7+ and uses only the Python standard library. Supports little-endian GCC 16.2 GCDA files stored in ZIP archives.
+Requires Python 3.7+ and uses only the Python standard library. Supports little-endian GCC 16.2 GCDA and symbolized Go pprof profiles stored in ZIP archives.
 
 ```powershell
 py -3 sanitizepgo.py build-tor.zip build-tor-public.zip
 py -3 sanitizepgo.py pgo.zip pgo-public.zip
 ```
 
-Supported component directories:
+Profiles are processed regardless of their location in the archive. Any combination of GCDA and pprof files is supported; at least one profile is required.
 
-- `build-openssl`
-- `build-libevent`
-- `build-zlib`
-- `build-xz`
-- `build-zstd`
-- `build-tcmalloc`
-- `build-tor`
-- `build-glibc`
-
-Any combination of these components is supported. Missing components are allowed.
-
-The script preserves:
+For GCDA, the script preserves:
 
 - ARC execution counts.
 - Indirect-call target identifiers and execution counts.
@@ -136,7 +109,11 @@ To retain function first-execution ordering, use:
 py -3 sanitizepgo.py pgo.zip pgo-public.zip --keep-time
 ```
 
-The script verifies the sanitized GCDA structure and preserved counters before writing the output archive. The input archive remains unchanged, and an existing output archive is not overwritten.
+For Go pprof, the script removes sample labels, mapping build IDs, profile timestamps, duration, comments and documentation URLs. Unreferenced strings are cleared without renumbering string indices. Sample values, stacks, functions, locations, remaining mapping data and referenced strings are preserved. Sanitized pprof output is gzip-compressed with a zero timestamp.
+
+Archive paths, directory entries and entry order are preserved, along with the ZIP creator system and nonzero external attributes. Other files are copied byte-for-byte without sanitization. Review retained filenames, referenced source and binary paths, and other files before publishing; sanitization is not a guarantee of anonymity.
+
+The script verifies the sanitized GCDA structure and preserved counters and checks retained pprof data before writing the output archive. The input archive remains unchanged, and an existing output archive is not overwritten.
 
 Sanitization does not merge or normalize profiles.
 

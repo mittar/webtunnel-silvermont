@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-18 | PGO / TOOLS | implemented | Extended `sanitizepgo.py` to Go pprof and retained ZIP entry attributes; renamed `merge.py` to `mergepgo.py` and removed `merge.ps1`. |
 | 2026-12-18 | COMMON / DOCS | implemented | Documented isolated Docker bridge networking support. |
 | 2026-12-18 | COMMON / RUNTIME | fixed | Standardized AES-NI and PCLMULQDQ runtime checks across all builds. |
 | 2026-12-18 | ALPHA / PGO / TOOLS | experimental | Added selective glibc network and math PGO and updated profile tools for the optional eighth module. |
