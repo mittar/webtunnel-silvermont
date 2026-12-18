@@ -240,7 +240,7 @@ Preserve build logs, source and toolchain metadata, profile provenance and test 
 
 ## 10. Public sanitized Tor profiles
 
-The repository provides [silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip), containing 376 sanitized and run-normalized GCC 16.2 GCDA files derived from the production workload, intended for `Dockerfile.beta.stable`. Extract from the repository root into a clean `silvermont/pgo/` directory (do not mix with older profiles):
+The repository provides [silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip), containing 376 sanitized and run-normalized GCC 16.2 GCDA files derived from the production workload, intended for `Dockerfile.silvermont.stable`. Extract from the repository root into a clean `silvermont/pgo/` directory (do not mix with older profiles):
 
 ```powershell
 Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo

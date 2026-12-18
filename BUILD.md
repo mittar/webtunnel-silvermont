@@ -57,7 +57,7 @@ docker buildx build `
   --build-arg TESTS=1 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
   -t beta:stable `
-  -f Dockerfile.beta.stable .
+  -f Dockerfile.silvermont.stable .
 ```
 
 ### 5. Verify the resulting image
@@ -83,7 +83,7 @@ The resulting `beta:stable` image is available locally. Follow the [Stable](#sta
 |---|---|
 | `Dockerfile.alpha.test` | `alpha/pgo/` (including `build-glibc/`), `alpha/webtunnel_merged.pprof` |
 | `Dockerfile.beta.test` | `beta/pgo/`, `beta/webtunnel_merged.pprof` |
-| `Dockerfile.beta.stable` | `silvermont/pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
+| `Dockerfile.silvermont.stable` | `silvermont/pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
 
 Sanitized Tor profiles for Stable are available in [silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip). Place sanitized full PGO ZIP archives in `alpha/pgo/` or `beta/pgo/` and extract the matching profiles before building. Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha GEN. Do not copy Alpha-only glibc profiles into the Beta or Stable build context.
 
@@ -433,7 +433,7 @@ docker buildx build `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
   -t beta:stable `
-  -f Dockerfile.beta.stable .
+  -f Dockerfile.silvermont.stable .
 ```
 
 ### Cached rebuild
@@ -449,7 +449,7 @@ docker buildx build `
   --build-arg PGO_OPT_RECORD=0 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
   -t beta:stable `
-  -f Dockerfile.beta.stable .
+  -f Dockerfile.silvermont.stable .
 ```
 
 ### Tag, validate and export

@@ -8,7 +8,7 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 |---|---|---|
 | Alpha | [`mittarovo/webtunnel-bridge:alpha`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.alpha.test` |
 | Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.test` |
-| Stable | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.stable` |
+| Stable | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.silvermont.stable` |
 
 Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Stable uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags.
 
@@ -64,7 +64,7 @@ See [PGO.md](PGO.md) for profile generation, collection, merging and analytical 
 
 ### PGO profiles
 
-[silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip) provides 376 sanitized and run-normalized GCC 16.2 Tor profiles derived from the production workload, intended for `Dockerfile.beta.stable`.
+[silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip) provides 376 sanitized and run-normalized GCC 16.2 Tor profiles derived from the production workload, intended for `Dockerfile.silvermont.stable`.
 
 To build the Stable image directly from a fresh clone, follow the [Stable quick start](BUILD.md#quick-start--stable-from-a-fresh-clone). All required PGO inputs for Stable are included in this repository.
 
