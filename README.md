@@ -64,17 +64,17 @@ See [PGO.md](PGO.md) for profile generation, collection, merging and analytical 
 
 ### PGO profiles
 
-[silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip) provides 376 sanitized and run-normalized GCC 16.2 Tor profiles derived from the production workload, intended for `Dockerfile.silvermont.stable`.
+[silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip) provides 376 sanitized and run-normalized GCC 16.2 Tor profiles derived from the production workload, intended for `Dockerfile.silvermont.stable`.
 
 To build the Stable image directly from a fresh clone, follow the [Stable quick start](BUILD.md#quick-start--stable-from-a-fresh-clone). All required PGO inputs for Stable are included in this repository.
 
 ```powershell
-Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo
+Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 ```
 
 Extract into a clean profile directory before building. ARC and indirect-call profiles are retained; other value profiles and first-execution ordering are cleared, removing the recorded operand values from those profiles. See [PGO.md](PGO.md#10-public-sanitized-tor-profiles) for details and compatibility requirements.
 
-Alpha and Beta full PGO inputs belong in [alpha/pgo/](alpha/pgo/) and [beta/pgo/](beta/pgo/), respectively, with `webtunnel_merged.pprof` in the corresponding variant directory. Place public sanitized ZIP archives in the matching `pgo/` directory and follow [BUILD.md](BUILD.md#required-local-inputs) to extract them before building from the repository root.
+Public sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Extract them from the repository root as described in [BUILD.md](BUILD.md#required-local-inputs).
 
 Keep original unsanitized profiles, image archives and generated logs private. Public profiles do not guarantee source compatibility or byte-identical reproduction of published images.
 

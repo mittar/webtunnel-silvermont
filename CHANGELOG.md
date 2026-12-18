@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-19 | COMMON / PGO / DOCS | implemented | Relocated public PGO archives to variant directories. |
 | 2026-12-19 | STABLE / DOCS | implemented | Standardized the local Stable image tag to `silvermont:stable`. |
 | 2026-12-19 | STABLE / BUILD / DOCS | implemented | Renamed `Dockerfile.beta.stable` to `Dockerfile.silvermont.stable`. |
 | 2026-12-18 | COMMON / BUILD / PGO | implemented | Separated Alpha, Beta and Stable PGO inputs into variant directories. |

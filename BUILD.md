@@ -34,7 +34,7 @@ docker buildx inspect --bootstrap
 ### 3. Prepare the public PGO profiles
 
 ```powershell
-Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo
+Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 
 $profiles = Get-ChildItem .\silvermont\pgo\build-tor -Filter *.gcda -Recurse
 $profiles.Count
@@ -85,17 +85,24 @@ The resulting `silvermont:stable` image is available locally. Follow the [Stable
 | `Dockerfile.beta.test` | `beta/pgo/`, `beta/webtunnel_merged.pprof` |
 | `Dockerfile.silvermont.stable` | `silvermont/pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
 
-Sanitized Tor profiles for Stable are available in [silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip). Place sanitized full PGO ZIP archives in `alpha/pgo/` or `beta/pgo/` and extract the matching profiles before building. Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha GEN. Do not copy Alpha-only glibc profiles into the Beta or Stable build context.
+Sanitized Tor profiles for Stable are available in [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip). Sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha GEN. Do not copy Alpha-only glibc profiles into the Beta or Stable build context.
 
-To prepare the public Stable profiles, extract the archive from the repository root into a clean `silvermont/pgo/` directory:
+To prepare the public Stable profiles, extract the archive from the repository root:
 
 ```powershell
-Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo
+Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 ```
 
 The resulting `silvermont/pgo/build-tor/` directory is ready for the Stable build.
 
-For Alpha and Beta, extract the selected ZIP into a temporary directory outside the variant `pgo/` directory. If the ZIP contains an outer `Alpha/` or `Beta/` directory, copy the contents of its `pgo/` into the corresponding lowercase `alpha/pgo/` or `beta/pgo/` directory and copy `webtunnel_merged.pprof` into `alpha/` or `beta/`. Keep the ZIP itself in the matching `pgo/` directory. Do not mix existing profiles with a new set or leave nested profile trees such as `fullPGO/` in `pgo/`.
+For Alpha and Beta, extract the selected archive from the repository root:
+
+```powershell
+Expand-Archive -LiteralPath .\alpha\alphaPGO.zip -DestinationPath .
+Expand-Archive -LiteralPath .\beta\betaPGO.zip -DestinationPath .
+```
+
+Keep the profile directories clean and do not mix existing profiles with a new set.
 
 Run all build commands below from the repository root with context `.`. ZIP archives are excluded by `.dockerignore`; Docker uses the extracted profiles. For strict GCC coverage mismatch checks use `NO_MISMATCH=0`.
 

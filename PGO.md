@@ -240,15 +240,15 @@ Preserve build logs, source and toolchain metadata, profile provenance and test 
 
 ## 10. Public sanitized Tor profiles
 
-The repository provides [silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip), containing 376 sanitized and run-normalized GCC 16.2 GCDA files derived from the production workload, intended for `Dockerfile.silvermont.stable`. Extract from the repository root into a clean `silvermont/pgo/` directory (do not mix with older profiles):
+The repository provides [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip), containing 376 sanitized and run-normalized GCC 16.2 GCDA files derived from the production workload, intended for `Dockerfile.silvermont.stable`. Extract from the repository root (do not mix with older profiles):
 
 ```powershell
-Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo
+Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 ```
 
 The resulting `silvermont/pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
 
-Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The Stable archive supplies Tor profiles only. Store Alpha and Beta sanitized full PGO ZIP archives in `alpha/pgo/` and `beta/pgo/`, respectively, and follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
+Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The Stable archive supplies Tor profiles only. Alpha and Beta sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
 
 ### Creating sanitized profile archives
 
