@@ -10,6 +10,8 @@ Run from the appropriate Alpha or Beta build context in PowerShell. Use separate
 
 Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both GEN and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
 
+Alpha additionally uses experimental selective glibc PGO for network and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. Beta and Stable do not use glibc PGO.
+
 ### Alpha GEN
 
 ```powershell
@@ -39,7 +41,7 @@ container=alpha
 docker inspect --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}' "$container"
 pgo_dir=/absolute/path/to/alpha/pgo
 
-for name in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd; do
+for name in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd build-glibc; do
     printf '%-20s ' "$name"
     find "$pgo_dir/$name" -type f -name '*.gcda' 2>/dev/null | wc -l
 done
@@ -113,13 +115,15 @@ Transfer the exported directory into the corresponding Windows build context as 
 
 ## 5. Extract GEN GCNO notes
 
-With `PGO_GCOV_NOTES=1`, both GEN Dockerfiles export seven component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd. Use the notes from the matching GEN build; mismatched GCNO and GCDA files are not valid analysis inputs.
+With `PGO_GCOV_NOTES=1`, GEN exports component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd, plus `glibc-gcno.tar.gz` in current Alpha. Alpha records `build-glibc/` GCDA in the same persistent PGO directory; files may not be written until graceful process exit. The current scope produces 31 glibc GCDA/GCNO objects; the count may change with source revisions. Use the notes from the matching GEN build; mismatched GCNO and GCDA files are not valid analysis inputs.
 
 ```powershell
 foreach ($channel in @('alpha', 'beta')) {
     $dir = ".\${channel}-gcov"
     Expand-Archive -LiteralPath ".\${channel}-gen-build-logs.zip" -DestinationPath $dir -Force
-    foreach ($component in @('tor','openssl','libevent','tcmalloc','zlib','xz','zstd')) {
+    $components = @('tor','openssl','libevent','tcmalloc','zlib','xz','zstd')
+    if ($channel -eq 'alpha') { $components += 'glibc' }
+    foreach ($component in $components) {
         $archive = Join-Path $dir "$component-gcno.tar.gz"
         if (!(Test-Path -LiteralPath $archive)) { throw "Missing $archive" }
         tar -xzf $archive -C $dir
@@ -129,7 +133,7 @@ foreach ($channel in @('alpha', 'beta')) {
 }
 ```
 
-If the channels are maintained in separate contexts, execute the corresponding iteration only. Use clean extraction directories when comparing builds.
+If the channels are maintained in separate contexts, execute the corresponding iteration only. For pre-glibc-PGO Alpha logs, use the original seven-component list. Use clean extraction directories when comparing builds.
 
 ## 6. Merge Go pprof samples on Windows
 
@@ -179,11 +183,11 @@ python3 normpgo.py --targetdir /absolute/path/to/alpha/pgo
 
 The first command is a dry run; the second modifies profiles and creates a backup beside the script. Omitting `--targetdir` retains automatic Synology path detection. Recovery of wrapped 32-bit `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). A wrapped summary does not by itself establish that the wider ARC counters overflowed. Normalization does not guarantee profile compatibility or improved performance.
 
-Both scripts scan only the seven supported `build-*` module directories, ignoring unrelated directories and ZIP archives.
+Both scripts scan the seven required `build-*` module directories and optional `build-glibc/`, ignoring unrelated directories and ZIP archives. With Alpha as target and no matching Beta glibc profiles, glibc remains target-only and is run-normalized. With Beta as target, Alpha-only glibc files are not added. Independent glibc summary groups are kept separate from the other modules.
 
 ## 8. Analytical build before production
 
-Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
+Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha also exports `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the TEST input. Legacy Alpha and Beta retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
 
 For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The default is `LOCALITY=0`. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 

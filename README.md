@@ -52,6 +52,7 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - Hardware-accelerated cryptography using AES-NI and PCLMULQDQ for AES and AES-GCM workloads.
 - GCC profile-guided optimization (PGO) and link-time optimization (LTO).
 - Custom builds of OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd, gperftools/TCMalloc and glibc.
+- Experimental selective glibc PGO in Alpha for network and math PIC objects; Beta and Stable retain uninstrumented glibc.
 - Separate instrumented Alpha and Beta builds for generating profiles.
 - Build diagnostics, validation, optional compiler/linker audits and optimization records.
 - Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`) and experimental final-build LTO locality (`LOCALITY=0` by default due to high compilation memory requirements; not available in GEN).

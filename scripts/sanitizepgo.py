@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-MODS = ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor')
+MODS = ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor','build-glibc')
 MAGIC = b'adcg*26B' # GCC 16.2, little-endian x86; 4-byte magic + 4-byte version
 FUNC, SUMMARY, BASE = 0x01000000, 0xa1000000, 0x01a10000
 U32 = (1 << 32)-1

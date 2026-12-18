@@ -25,19 +25,19 @@
 # ==========================================
 
 ARG OPENSSL_REF=master
-ARG OPENSSL_COMMIT=ab056904134ab9f6e6b624426531e3331ce46e5e
+ARG OPENSSL_COMMIT=becd972a33fbb6baa20776a32970440276a4b9b9
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=13204041ca45da7e00c985bb383b78a1832970a3
+ARG GLIBC_COMMIT=aa7ff3febfa24bea9eb988aa7dc4dd4607fbf9b3
 ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=af7927fc63e6e446bff2dd4d72b215724c3be6df
+ARG ZLIB_COMMIT=cdc4c87c9882a012ff7ab1f7d3df1867ae21c64f
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
 ARG ZSTD_COMMIT=5a241e6255d909e5bb914839a075976ed8ac224c
 ARG GPERFTOOLS_REF=master
-ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
+ARG GPERFTOOLS_COMMIT=8f55ab43b2dcc4c3da760cada75ef03a1b3927ec
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
 ARG TOR_DEBUG_SYMBOLS=0
 ARG PGO_MODE=generate
@@ -477,8 +477,8 @@ ENV CC=gcc-16
 ENV CXX=g++-16
 
 ENV GLIBC_PREFIX=/opt/glibc
-# The dynamic loader and libc need a separate, validated libgcov bootstrap for PGO.
-# Keep this glibc build uninstrumented so it remains usable by Tor and libgcov.
+# EXPERIMENT: selected shared-library objects use GCC PGO.
+# Loader, startup, allocator, stdio and libgcov support functions stay uninstrumented.
 # GCC 16: glibc time/test_time.c deliberately adds -Wno-format.  Without this
 # per-warning override, -Werror=format-security turns GCC's "ignored without
 # -Wformat" diagnostic into a test-build failure.  Keep the warning enabled
@@ -578,12 +578,39 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
             --enable-fortify-source=3 \
             --enable-bind-now \
             --disable-werror; \
+        # EXPERIMENT: profile only selected PIC library objects, not libc startup or rtld. \
+        GLIBC_PGO_FLAGS="-fprofile-generate -fprofile-update=atomic"; \
+        case "${PGO_GCOV_NOTES}" in 0|1) ;; *) echo "ERROR: PGO_GCOV_NOTES must be 0 or 1"; exit 2 ;; esac; \
+        if [ "${PGO_GCOV_NOTES}" = "1" ]; then GLIBC_PGO_FLAGS+=" -ftest-coverage -fprofile-abs-path"; fi; \
+        export GCOV_PREFIX=/tmp/glibc-build-gcov GCOV_PREFIX_STRIP=0; \
+        GCOV_ARCHIVE="$(gcc-16 -print-file-name=libgcov.a)"; \
+        test -f "${GCOV_ARCHIVE}"; \
+        test ! -e configparms; \
+        { \
+            for obj in socket socketpair connect bind listen accept accept4 send sendto sendmsg recv recvfrom recvmsg getsockopt setsockopt getpeername getsockname shutdown poll ppoll epoll_wait epoll_pwait epoll_ctl epoll_create epoll_create1 getaddrinfo getnameinfo inet_pton inet_ntop; do \
+                printf 'CFLAGS-%s.os += %s\n' "${obj}" "${GLIBC_PGO_FLAGS}"; \
+            done; \
+            for obj in e_exp e_exp-avx e_exp-fma e_exp-fma4 e_log e_log-avx e_log-fma e_log-fma4 e_pow e_pow-fma e_pow-fma4 e_pow-avx; do \
+                printf 'CFLAGS-%s.os += %s %s\n' "${obj}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
+            done; \
+            printf 'LDLIBS-c.so += %s\nLDLIBS-m.so += %s\n' "${GCOV_ARCHIVE}" "${GCOV_ARCHIVE}"; \
+        } > configparms; \
+        echo "Selective glibc PGO configparms:"; \
+        cat configparms; \
+        cp configparms /build-logs/glibc-pgo-configparms.txt; \
         echo; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
         echo "------------------------------------------------------------"; \
         echo "Logging : diagnostics (quiet make; routine archive output omitted)"; \
         glibc_make -j"$(nproc)"; \
+        test -s /build-glibc/nss/getaddrinfo.os; \
+        readelf -Ws /build-glibc/nss/getaddrinfo.os > /tmp/glibc-pgo-object-symbols; \
+        grep -q __gcov_init /tmp/glibc-pgo-object-symbols; \
+        test -s /build-glibc/math/e_exp.os; \
+        readelf -Ws /build-glibc/math/e_exp.os > /tmp/glibc-pgo-object-symbols; \
+        grep -q __gcov_init /tmp/glibc-pgo-object-symbols; \
+        rm -f /tmp/glibc-pgo-object-symbols; \
         echo "GLIBC build: PASS"; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             echo; \
@@ -612,11 +639,24 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         test -s "${GLIBC_PREFIX}/lib/libc.so.6"; \
         GLIBC_ACTUAL="$("${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --version | sed -n '1p')"; \
         echo "Installed loader: ${GLIBC_ACTUAL}"; \
+        echo "GLIBC SELECTIVE PGO SMOKE TEST"; \
+        printf '%s' 'I2luY2x1ZGUgPHN5cy9zb2NrZXQuaD4KI2luY2x1ZGUgPG5ldGRiLmg+CiNpbmNsdWRlIDxtYXRoLmg+CiNpbmNsdWRlIDx1bmlzdGQuaD4KI2luY2x1ZGUgPHN0cmluZy5oPgppbnQgbWFpbih2b2lkKSB7CiAgICBzdHJ1Y3QgYWRkcmluZm8gaGludHMgPSB7MH0sICpyZXMgPSAwOwogICAgaW50IGZkWzJdOyBjaGFyIGMgPSAwOwogICAgdm9sYXRpbGUgZG91YmxlIHggPSAxLjI1LCB5ID0gMi41OwogICAgdm9sYXRpbGUgZG91YmxlIHYgPSBleHAoeCkgKyBsb2coeSkgKyBwb3coeCx5KTsKICAgIGhpbnRzLmFpX2ZhbWlseSA9IEFGX0lORVQ7CiAgICBoaW50cy5haV9zb2NrdHlwZSA9IFNPQ0tfU1RSRUFNOwogICAgaGludHMuYWlfZmxhZ3MgPSBBSV9OVU1FUklDSE9TVCB8IEFJX05VTUVSSUNTRVJWOwogICAgaWYgKGdldGFkZHJpbmZvKCIxMjcuMC4wLjEiLCAiNDQzIiwgJmhpbnRzLCAmcmVzKSAhPSAwKSByZXR1cm4gMTsKICAgIGZyZWVhZGRyaW5mbyhyZXMpOwogICAgaWYgKHNvY2tldHBhaXIoQUZfVU5JWCwgU09DS19TVFJFQU0sIDAsIGZkKSAhPSAwKSByZXR1cm4gMjsKICAgIGlmIChzZW5kKGZkWzBdLCAiWCIsIDEsIDApICE9IDEgfHwgcmVjdihmZFsxXSwgJmMsIDEsIDApICE9IDEpIHJldHVybiAzOwogICAgY2xvc2UoZmRbMF0pOyBjbG9zZShmZFsxXSk7CiAgICByZXR1cm4gYyAhPSAnWCcgfHwgISh2ID4gMCk7Cn0K' | base64 -d > /tmp/glibc-pgo-smoke.c; \
+        gcc-16 -O2 -fno-builtin /tmp/glibc-pgo-smoke.c -Wl,--no-as-needed -lm -o /tmp/glibc-pgo-smoke; \
+        rm -rf /tmp/glibc-pgo-smoke-data; \
+        mkdir -p /tmp/glibc-pgo-smoke-data; \
+        GCOV_PREFIX=/tmp/glibc-pgo-smoke-data GCOV_PREFIX_STRIP=0 "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --library-path "${GLIBC_PREFIX}/lib" /tmp/glibc-pgo-smoke; \
+        test -s /tmp/glibc-pgo-smoke-data/build-glibc/nss/getaddrinfo.gcda; \
+        test -n "$(find /tmp/glibc-pgo-smoke-data/build-glibc/math -type f -name 'e_exp*.gcda' -size +0c -print -quit)"; \
+        find /tmp/glibc-pgo-smoke-data/build-glibc -type f -name '*.gcda' -print | sort; \
+        find /tmp/glibc-pgo-smoke-data/build-glibc -type f -name '*.gcda' -print0 | xargs -0 -r gcov-dump-16 -l > /build-logs/glibc-pgo-smoke.log; \
+        rm -rf /tmp/glibc-pgo-smoke-data /tmp/glibc-pgo-smoke.c /tmp/glibc-pgo-smoke; \
+        echo "GLIBC SELECTIVE PGO SMOKE TEST: PASS"; \
         { \
             echo "GLIBC_REF ${GLIBC_REF}"; \
             echo "GLIBC_COMMIT ${GLIBC_COMMIT}"; \
             echo "GLIBC_SOURCE ${GLIBC_SOURCE}"; \
-            echo "PGO_MODE disabled"; \
+            echo "PGO_MODE selective-generate"; \
+            echo "PGO_SCOPE selected_network_and_math_PIC_objects"; \
             echo "CPU silvermont"; \
             echo "CFLAGS ${GLIBC_CFLAGS}"; \
             echo "DYNAMIC_LOADER ${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
@@ -653,6 +693,17 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         } > /build-logs/glibc-failed-tests.log; \
     else \
         echo "No failed glibc tests" > /build-logs/glibc-failed-tests.log; \
+    fi
+
+# Matching selective glibc GCNO notes (diagnostics only).
+RUN mkdir -p /build-logs/gcno && \
+    if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
+        cd /build-glibc && \
+        COUNT="$(find . -type f -name '*.gcno' | wc -l)" && \
+        test "${COUNT}" -gt 0 && \
+        printf 'glibc gcno notes: %s\n' "${COUNT}" > /build-logs/gcno/glibc-gcno-summary.txt && \
+        find . -type f -name '*.gcno' -print0 | tar --null -czf /build-logs/gcno/glibc-gcno.tar.gz -T - && \
+        test -s /build-logs/gcno/glibc-gcno.tar.gz; \
     fi
 
 RUN set -euo pipefail; \
@@ -1574,6 +1625,9 @@ COPY --from=glibc-builder \
     /build-logs/glibc-failed-tests.log \
     /build-logs/glibc-failed-tests.log
 
+COPY --from=glibc-builder /build-logs/glibc-pgo-configparms.txt /build-logs/glibc-pgo-configparms.txt
+COPY --from=glibc-builder /build-logs/glibc-pgo-smoke.log /build-logs/glibc-pgo-smoke.log
+
 COPY --from=zlib-builder \
     /build-logs/zlib-build.log \
     /build-logs/zlib-build.log
@@ -1596,6 +1650,7 @@ COPY --from=zstd-builder /build-logs/audit/ /build-logs/audit/
 
 # Matching gcov notes for every GCC-PGO component.  Each source directory
 # exists even when PGO_GCOV_NOTES=0; in that case it is simply empty.
+COPY --from=glibc-builder /build-logs/gcno/ /build-logs/
 COPY --from=openssl-builder /build-logs/gcno/ /build-logs/
 COPY --from=tcmalloc-builder /build-logs/gcno/ /build-logs/
 COPY --from=zlib-builder /build-logs/gcno/ /build-logs/
@@ -1614,7 +1669,8 @@ RUN if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
             zlib-gcno.tar.gz \
             xz-gcno.tar.gz \
             zstd-gcno.tar.gz \
-            libevent-gcno.tar.gz; do \
+            libevent-gcno.tar.gz \
+            glibc-gcno.tar.gz; do \
             if [ ! -s "/build-logs/${f}" ]; then \
                 echo "ERROR: requested PGO_GCOV_NOTES=1 but /build-logs/${f} is missing or empty" >&2; \
                 echo "Current /build-logs contents:" >&2; \
@@ -2021,11 +2077,11 @@ RUN if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
         test -s /build-logs/tor-gcno.tar.gz; \
     fi
 
-# Final gcno export validation: with PGO_GCOV_NOTES=1 exactly the seven
+# Final gcno export validation: with PGO_GCOV_NOTES=1 all eight
 # GCC-PGO component archives below must be present before packaging logs.
 RUN if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
         set -eu; \
-        for f in openssl tcmalloc zlib xz zstd libevent tor; do \
+        for f in openssl tcmalloc zlib xz zstd libevent glibc tor; do \
             test -s "/build-logs/${f}-gcno.tar.gz" || { \
                 echo "ERROR: missing /build-logs/${f}-gcno.tar.gz" >&2; exit 1; \
             }; \
@@ -2037,6 +2093,7 @@ RUN if [ "${PGO_GCOV_NOTES}" = "1" ]; then \
             xz-gcno.tar.gz \
             zstd-gcno.tar.gz \
             libevent-gcno.tar.gz \
+            glibc-gcno.tar.gz \
             tor-gcno.tar.gz \
             > /build-logs/gcno-archives-manifest.txt; \
     fi
@@ -3048,7 +3105,7 @@ COPY --from=builder \
 #
 # Do not bake profiles into the image. A named volume mounted at
 # /var/lib/tor (or /var/lib/tor/pgo) starts empty and then persists raw
-# /build-tor-relative GCDA files across clean container restarts.
+# build-root-relative GCDA files across clean container restarts (including build-glibc).
 # ==========================================
 
 RUN mkdir -p /var/lib/tor/pgo

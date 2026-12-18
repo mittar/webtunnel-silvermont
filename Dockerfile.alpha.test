@@ -18,19 +18,19 @@
 # ==========================================
 
 ARG OPENSSL_REF=master
-ARG OPENSSL_COMMIT=ab056904134ab9f6e6b624426531e3331ce46e5e
+ARG OPENSSL_COMMIT=becd972a33fbb6baa20776a32970440276a4b9b9
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=13204041ca45da7e00c985bb383b78a1832970a3
+ARG GLIBC_COMMIT=aa7ff3febfa24bea9eb988aa7dc4dd4607fbf9b3
 ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=af7927fc63e6e446bff2dd4d72b215724c3be6df
+ARG ZLIB_COMMIT=cdc4c87c9882a012ff7ab1f7d3df1867ae21c64f
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
 ARG ZSTD_COMMIT=5a241e6255d909e5bb914839a075976ed8ac224c
 ARG GPERFTOOLS_REF=master
-ARG GPERFTOOLS_COMMIT=00a3358216721b71e237b22907f9ae419792bd39
+ARG GPERFTOOLS_COMMIT=8f55ab43b2dcc4c3da760cada75ef03a1b3927ec
 ARG PGO_MODE=use
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
 ARG TOR_DEBUG_SYMBOLS=0
@@ -56,20 +56,20 @@ ARG NO_MISMATCH=0
 # ONE RUNTIME GCOV COLLECTION, MAPPED FOR EVERY GCC BUILD ROOT
 #
 # Copy the CONTENTS of GEN:/var/lib/tor/pgo into build context pgo/.
-# Tor, OpenSSL, Libevent, tcmalloc, zlib-ng, XZ and zstd use separate versionless build roots.
+# Tor, OpenSSL, Libevent, tcmalloc, zlib-ng, XZ, zstd and glibc use separate versionless build roots.
 # ============================================================
 FROM debian:sid-slim AS pgo-map
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY pgo/ /profile-raw/
 RUN set -euo pipefail; mkdir -p /mapped; \
-    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd; do \
+    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd build-glibc; do \
         test -d "/profile-raw/${root}"; \
         test "$(find "/profile-raw/${root}" -name '*.gcda' -type f | wc -l)" -gt 0; \
     done; \
     while IFS= read -r -d '' src; do \
         rel="${src#/profile-raw/}"; \
         case "${rel%%/*}" in \
-            build-tor|build-openssl|build-libevent|build-tcmalloc|build-zlib|build-xz|build-zstd) ;; \
+            build-tor|build-openssl|build-libevent|build-tcmalloc|build-zlib|build-xz|build-zstd|build-glibc) ;; \
             *) echo "Unknown profile root: ${rel}" >&2; exit 1 ;; \
         esac; \
         name="#${rel//\//#}"; \
@@ -78,7 +78,7 @@ RUN set -euo pipefail; mkdir -p /mapped; \
     done < <(find /profile-raw -type f -name '*.gcda' -print0 | sort -z); \
     test "$(find /profile-raw -type f -name '*.gcda' | wc -l)" -eq \
          "$(find /mapped -type f -name '*.gcda' | wc -l)"; \
-    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd; do \
+    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd build-glibc; do \
         printf '%s: %s raw profiles\n' "${root}" \
             "$(find "/profile-raw/${root}" -type f -name '*.gcda' | wc -l)"; \
     done > /profile-map-summary.txt
@@ -512,6 +512,7 @@ FROM tor-source AS glibc-builder
 ARG GLIBC_REF
 ARG GLIBC_COMMIT
 ARG PGO_OPT_RECORD
+ARG NO_MISMATCH
 ARG TESTS
 ARG GLIBC_RUN_TESTS
 ARG GLIBC_TIMEOUTFACTOR=5
@@ -523,14 +524,25 @@ ENV CC=gcc-16
 ENV CXX=g++-16
 
 ENV GLIBC_PREFIX=/opt/glibc
-# The dynamic loader and libc need a separate, validated libgcov bootstrap for PGO.
-# Keep this glibc build uninstrumented so it remains usable by Tor and libgcov.
+# EXPERIMENT: selected shared-library objects use GCC PGO.
+# Loader, startup, allocator, stdio and libgcov support functions stay uninstrumented.
 # GCC 16: glibc time/test_time.c deliberately adds -Wno-format.  Without this
 # per-warning override, -Werror=format-security turns GCC's "ignored without
 # -Wformat" diagnostic into a test-build failure.  Keep the warning enabled
 # everywhere else; only its fatal status is relaxed.
 ENV GLIBC_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -ftree-partial-pre -fsplit-paths -fvect-cost-model=dynamic -pipe -fomit-frame-pointer -Wformat -Werror=format-security -Wno-error=format-security -fstack-clash-protection -ftrivial-auto-var-init=zero"
 
+
+# Absolute object paths use hierarchical profile names; also retain the flat
+# form in this isolated directory for compiler path-mangling variations.
+COPY --from=pgo-map /profile-raw/build-glibc/ /var/lib/tor/glibc-pgo/build-glibc/
+RUN set -euo pipefail; \
+    while IFS= read -r -d '' src; do \
+        rel="${src#/var/lib/tor/glibc-pgo/}"; \
+        name="#${rel//\//#}"; \
+        test ! -e "/var/lib/tor/glibc-pgo/${name}"; \
+        cp -- "${src}" "/var/lib/tor/glibc-pgo/${name}"; \
+    done < <(find /var/lib/tor/glibc-pgo/build-glibc -type f -name '*.gcda' -print0)
 
 WORKDIR /src
 
@@ -624,12 +636,36 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
             --enable-fortify-source=3 \
             --enable-bind-now \
             --disable-werror; \
+        # EXPERIMENT: profile only selected PIC library objects, not libc startup or rtld. \
+        GLIBC_PGO_FLAGS="-fprofile-use -fprofile-dir=/var/lib/tor/glibc-pgo -fprofile-correction -Wno-error=missing-profile"; \
+        case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
+        if [ "${NO_MISMATCH}" = "1" ]; then GLIBC_PGO_FLAGS+=" -Wno-error=coverage-mismatch"; fi; \
+        case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
+        if [ "${PGO_OPT_RECORD}" = "1" ]; then GLIBC_PGO_FLAGS+=" -fsave-optimization-record"; fi; \
+        test -s /var/lib/tor/glibc-pgo/build-glibc/nss/getaddrinfo.gcda; \
+        test ! -e configparms; \
+        { \
+            for obj in socket socketpair connect bind listen accept accept4 send sendto sendmsg recv recvfrom recvmsg getsockopt setsockopt getpeername getsockname shutdown poll ppoll epoll_wait epoll_pwait epoll_ctl epoll_create epoll_create1 getaddrinfo getnameinfo inet_pton inet_ntop; do \
+                printf 'CFLAGS-%s.os += %s\n' "${obj}" "${GLIBC_PGO_FLAGS}"; \
+            done; \
+            for obj in e_exp e_exp-avx e_exp-fma e_exp-fma4 e_log e_log-avx e_log-fma e_log-fma4 e_pow e_pow-fma e_pow-fma4 e_pow-avx; do \
+                printf 'CFLAGS-%s.os += %s %s\n' "${obj}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
+            done; \
+            printf '%s\n' 'CFLAGS-getaddrinfo.os += -Werror=missing-profile'; \
+        } > configparms; \
+        echo "Selective glibc PGO configparms:"; \
+        cat configparms; \
+        cp configparms /build-logs/glibc-pgo-configparms.txt; \
         echo; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
         echo "------------------------------------------------------------"; \
         echo "Logging : diagnostics (quiet make; routine archive output omitted)"; \
         glibc_make -j"$(nproc)"; \
+        test -s /build-glibc/nss/getaddrinfo.os; \
+        readelf -Ws /build-glibc/nss/getaddrinfo.os > /tmp/glibc-pgo-object-symbols; \
+        if grep -q __gcov_init /tmp/glibc-pgo-object-symbols; then echo "ERROR: GEN instrumentation in TEST object"; exit 1; fi; \
+        rm -f /tmp/glibc-pgo-object-symbols; \
         echo "GLIBC build: PASS"; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             echo; \
@@ -658,11 +694,22 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         test -s "${GLIBC_PREFIX}/lib/libc.so.6"; \
         GLIBC_ACTUAL="$("${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --version | sed -n '1p')"; \
         echo "Installed loader: ${GLIBC_ACTUAL}"; \
+        echo "GLIBC SELECTIVE PGO SMOKE TEST"; \
+        printf '%s' 'I2luY2x1ZGUgPHN5cy9zb2NrZXQuaD4KI2luY2x1ZGUgPG5ldGRiLmg+CiNpbmNsdWRlIDxtYXRoLmg+CiNpbmNsdWRlIDx1bmlzdGQuaD4KI2luY2x1ZGUgPHN0cmluZy5oPgppbnQgbWFpbih2b2lkKSB7CiAgICBzdHJ1Y3QgYWRkcmluZm8gaGludHMgPSB7MH0sICpyZXMgPSAwOwogICAgaW50IGZkWzJdOyBjaGFyIGMgPSAwOwogICAgdm9sYXRpbGUgZG91YmxlIHggPSAxLjI1LCB5ID0gMi41OwogICAgdm9sYXRpbGUgZG91YmxlIHYgPSBleHAoeCkgKyBsb2coeSkgKyBwb3coeCx5KTsKICAgIGhpbnRzLmFpX2ZhbWlseSA9IEFGX0lORVQ7CiAgICBoaW50cy5haV9zb2NrdHlwZSA9IFNPQ0tfU1RSRUFNOwogICAgaGludHMuYWlfZmxhZ3MgPSBBSV9OVU1FUklDSE9TVCB8IEFJX05VTUVSSUNTRVJWOwogICAgaWYgKGdldGFkZHJpbmZvKCIxMjcuMC4wLjEiLCAiNDQzIiwgJmhpbnRzLCAmcmVzKSAhPSAwKSByZXR1cm4gMTsKICAgIGZyZWVhZGRyaW5mbyhyZXMpOwogICAgaWYgKHNvY2tldHBhaXIoQUZfVU5JWCwgU09DS19TVFJFQU0sIDAsIGZkKSAhPSAwKSByZXR1cm4gMjsKICAgIGlmIChzZW5kKGZkWzBdLCAiWCIsIDEsIDApICE9IDEgfHwgcmVjdihmZFsxXSwgJmMsIDEsIDApICE9IDEpIHJldHVybiAzOwogICAgY2xvc2UoZmRbMF0pOyBjbG9zZShmZFsxXSk7CiAgICByZXR1cm4gYyAhPSAnWCcgfHwgISh2ID4gMCk7Cn0K' | base64 -d > /tmp/glibc-pgo-smoke.c; \
+        gcc-16 -O2 -fno-builtin /tmp/glibc-pgo-smoke.c -Wl,--no-as-needed -lm -o /tmp/glibc-pgo-smoke; \
+        rm -rf /tmp/glibc-pgo-smoke-data; \
+        mkdir -p /tmp/glibc-pgo-smoke-data; \
+        GCOV_PREFIX=/tmp/glibc-pgo-smoke-data GCOV_PREFIX_STRIP=0 "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --library-path "${GLIBC_PREFIX}/lib" /tmp/glibc-pgo-smoke; \
+        test -z "$(find /tmp/glibc-pgo-smoke-data -type f -name '*.gcda' -print -quit)"; \
+        echo "PASS: selective profile-use glibc ran without producing GCDA" > /build-logs/glibc-pgo-smoke.log; \
+        rm -rf /tmp/glibc-pgo-smoke-data /tmp/glibc-pgo-smoke.c /tmp/glibc-pgo-smoke; \
+        echo "GLIBC SELECTIVE PGO SMOKE TEST: PASS"; \
         { \
             echo "GLIBC_REF ${GLIBC_REF}"; \
             echo "GLIBC_COMMIT ${GLIBC_COMMIT}"; \
             echo "GLIBC_SOURCE ${GLIBC_SOURCE}"; \
-            echo "PGO_MODE disabled"; \
+            echo "PGO_MODE selective-use"; \
+            echo "PGO_SCOPE selected_network_and_math_PIC_objects"; \
             echo "CPU silvermont"; \
             echo "CFLAGS ${GLIBC_CFLAGS}"; \
             echo "DYNAMIC_LOADER ${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
@@ -699,6 +746,19 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         } > /build-logs/glibc-failed-tests.log; \
     else \
         echo "No failed glibc tests" > /build-logs/glibc-failed-tests.log; \
+    fi
+
+# Optional optimizer evidence for the experimental eighth PGO component.
+RUN set -euo pipefail; \
+    cd /build-glibc; \
+    if [ "${PGO_OPT_RECORD}" = "1" ]; then \
+        COUNT="$(find . -type f -name '*.opt-record.json.gz' | wc -l)"; \
+        test "${COUNT}" -gt 0; \
+        printf 'glibc optimizer records: %s\n' "${COUNT}" > /build-logs/glibc-opt-record-summary.txt; \
+        find . -type f -name '*.opt-record.json.gz' -print0 | tar --null -czf /build-logs/glibc-opt-records.tar.gz -T -; \
+    else \
+        printf 'glibc optimizer records: 0 (disabled by PGO_OPT_RECORD=0)\n' > /build-logs/glibc-opt-record-summary.txt; \
+        tar -czf /build-logs/glibc-opt-records.tar.gz --files-from /dev/null; \
     fi
 
 RUN set -euo pipefail; \
@@ -1666,6 +1726,11 @@ COPY --from=glibc-builder \
 COPY --from=glibc-builder \
     /build-logs/glibc-failed-tests.log \
     /build-logs/glibc-failed-tests.log
+
+COPY --from=glibc-builder /build-logs/glibc-pgo-configparms.txt /build-logs/glibc-pgo-configparms.txt
+COPY --from=glibc-builder /build-logs/glibc-pgo-smoke.log /build-logs/glibc-pgo-smoke.log
+COPY --from=glibc-builder /build-logs/glibc-opt-records.tar.gz /build-logs/glibc-opt-records.tar.gz
+COPY --from=glibc-builder /build-logs/glibc-opt-record-summary.txt /build-logs/glibc-opt-record-summary.txt
 
 COPY --from=zlib-builder \
     /build-logs/zlib-build.log \

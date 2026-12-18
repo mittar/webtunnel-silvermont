@@ -26,7 +26,7 @@ The default workspace is `C:\Work` on Windows and `/volume1/docker` when present
 
 The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`.
 
-Only the seven supported `build-*` module directories are scanned. Input profiles are mounted read-only. Output is written to `PGO-Merged/Alpha` or `PGO-Merged/Beta` after successful validation with `gcov-dump-16`.
+The seven required `build-*` modules and optional `build-glibc/` are scanned. Alpha-only glibc profiles remain target-only and are normalized when Alpha is the target; they are not added to a Beta target. Independent glibc summary groups are kept separate. Input profiles are mounted read-only. Output is written to `PGO-Merged/Alpha` or `PGO-Merged/Beta` after successful validation with `gcov-dump-16`.
 
 Linux uses Docker host networking. Windows retains the default Docker network. Failed container runs preserve staging data for diagnostics and leave previous successful output unchanged.
 
@@ -46,7 +46,7 @@ Requires Windows PowerShell 5.1+, Docker with Linux containers, and network acce
 
 The default workspace is `C:\Work`. The first and third commands are equivalent. A custom workspace must already exist and contain `Alpha\pgo` and `Beta\pgo`. Output is written to `PGO-Merged\Alpha` or `PGO-Merged\Beta` under that workspace. Input profiles remain unchanged.
 
-The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`. This is a custom approximation; validate the result with a real profile-use build.
+The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`. The same optional glibc and target-only rules apply. This is a custom approximation; validate the result with a real profile-use build.
 
 ## normpgo.py
 
@@ -68,7 +68,7 @@ python3 normpgo.py --targetdir /mnt/pgo
 
 With `--targetdir`, the current directory need not be named `alpha` or `beta`. Backups remain beside the script. Without this option, the original Synology defaults are unchanged.
 
-Only the seven supported `build-*` module directories are scanned. Unrelated directories and ZIP archives are ignored.
+The seven required `build-*` modules and optional `build-glibc/` are scanned. Unrelated directories and ZIP archives are ignored.
 
 To normalize local profile copies from the shared Synology workspace:
 
@@ -96,7 +96,7 @@ py -3 stats.py --root 'C:\Work\Beta' --input beta-analysis-build-logs.zip --requ
 
 Use `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against `--root`. The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics, GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
 
-The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. `stats.py` requires nonempty optimizer-record archives for all seven GCC-PGO components and is intended for Alpha/Beta full-PGO analysis, not Stable's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip optimizer-record analysis. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
+The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. `stats.py` requires nonempty optimizer-record archives for all active GCC-PGO components: eight for selective glibc PGO in current Alpha, seven for Beta or older Alpha logs. The component set is detected from the TEST input; missing glibc evidence is not silently ignored when glibc PGO is detected. It is intended for Alpha/Beta full-PGO analysis, not Stable's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip optimizer-record analysis. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
 
 ## sanitizepgo.py
 
@@ -116,6 +116,7 @@ Supported component directories:
 - `build-zstd`
 - `build-tcmalloc`
 - `build-tor`
+- `build-glibc`
 
 Any combination of these components is supported. Missing components are allowed.
 

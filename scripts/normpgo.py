@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-MODS = ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor')
+REQUIRED_MODS = ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor')
+MODS = REQUIRED_MODS + ('build-glibc',)
 MAGIC = b'adcg*26B' # GCC 16.2, little-endian x86; 4-byte magic + 4-byte version
 FUNC, SUMMARY, BASE = 0x01000000, 0xa1000000, 0x01a10000
 U32 = (1 << 32)-1
@@ -170,7 +171,7 @@ def read_tree(root):
         require(rel.split('/')[0] in MODS,'unknown module: '+rel)
         try: profiles[rel]=parse(path.read_bytes())
         except Exception as e:raise ValueError(f'{root}/{rel}: {e}') from e
-    require(all(any(k.startswith(m+'/') for k in profiles) for m in MODS),f'missing profile module in {root}')
+    require(all(any(k.startswith(m+'/') for k in profiles) for m in REQUIRED_MODS),f'missing profile module in {root}')
     return profiles
 
 
@@ -211,9 +212,11 @@ def normalize(root, apply=False):
     profiles = read_tree(root)
     # Separate independent training programs (libraries versus Tor).
     corrected = {}
-    for module in MODS:
-        group = {k:p for k,p in profiles.items() if k.startswith(module+'/')}
-        corrected[module] = summaries(group,module)
+    def scope(rel):
+        return 'build-glibc/math' if rel.startswith('build-glibc/math/') else rel.split('/')[0]
+    for group_name in sorted({scope(k) for k in profiles}):
+        group = {k:p for k,p in profiles.items() if scope(k)==group_name}
+        corrected[group_name] = summaries(group,group_name)
     changes = {}; report = defaultdict(Counter)
     for rel,p in profiles.items():
         module = rel.split('/')[0]; stats = report[module]; stats['files'] += 1
@@ -222,7 +225,7 @@ def normalize(root, apply=False):
             continue
         functions = [transform(f,None,1,0,p.runs) if f.key else f for f in p.functions]
         mx = max((max(f.records.get(0,()),default=0) for f in functions),default=0)
-        sm = max(mx,round_int(corrected[module][p.runs,p.summary],p.runs))
+        sm = max(mx,round_int(corrected[scope(rel)][p.runs,p.summary],p.runs))
         stats['saturated'] += int(sm>U32)
         result = Profile(p.header,1,min(sm,U32),functions,mx)
         payload = encode(result); check = parse(payload)

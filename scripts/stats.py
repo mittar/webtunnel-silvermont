@@ -14,10 +14,10 @@ Output:
     alpha_pgo_statistics.zip or beta_pgo_statistics.zip
 
 The script analyzes every GCC/GCOV-PGO component in the test stack:
-Tor, OpenSSL, libevent, tcmalloc, zlib-ng, XZ and zstd.
+Tor, OpenSSL, libevent, tcmalloc, zlib-ng, XZ and zstd, plus selective glibc PGO when present.
 
 The matching test Dockerfiles save -fsave-optimization-record data for all
-seven components. stats.py therefore requires all seven nested
+active components. stats.py therefore requires their nested
 *-opt-records.tar.gz archives and their summaries; a missing or empty archive
 is treated as an incomplete analysis build, not as zero optimizations.
 
@@ -65,7 +65,7 @@ except ImportError:
     orjson = None
 
 
-MODULES = ("tor", "openssl", "libevent", "tcmalloc", "zlib", "xz", "zstd")
+BASE_MODULES = ("tor", "openssl", "libevent", "tcmalloc", "zlib", "xz", "zstd")
 PROFILE_ROOTS = {
     "tor": "build-tor",
     "openssl": "build-openssl",
@@ -74,6 +74,7 @@ PROFILE_ROOTS = {
     "zlib": "build-zlib",
     "xz": "build-xz",
     "zstd": "build-zstd",
+    "glibc": "build-glibc",
 }
 BUILD_LOGS = {
     "tor": "tor-pgo-build.log",
@@ -83,6 +84,7 @@ BUILD_LOGS = {
     "zlib": "zlib-build.log",
     "xz": "xz-build.log",
     "zstd": "zstd-build.log",
+    "glibc": "glibc-build.log",
 }
 
 OPT_HEADER = (
@@ -133,11 +135,13 @@ RAW_SUMMARY_FILES = (
     "pgo-profile-input.log",
     "gcov-summary.txt",
     "runtime-validation.log",
+    "glibc-pgo-configparms.txt",
+    "glibc-pgo-smoke.log",
     "tor-lto-opt-record-summary.txt",
     "tor-lto-ipa-dumps-summary.txt",
 )
 
-# Final whole-program Tor link: these artifacts are separate from the seven
+# Final whole-program Tor link: these artifacts are separate from the
 # per-component optimizer-record archives above. The JSON archive contains
 # machine-readable LTRANS optimization remarks; the IPA archive preserves
 # WPA and LTRANS pass dumps, including cross-module inlining decisions.
@@ -670,7 +674,7 @@ def diagnostics_from_log(text: str) -> dict[str, int]:
     }
 
 
-def write_build_diagnostics(archive_path: Path, result: Path) -> dict[str, dict]:
+def write_build_diagnostics(archive_path: Path, result: Path, modules: tuple[str, ...]) -> dict[str, dict]:
     rows: list[dict] = []
     result_dir = result / "build-pgo"
     result_dir.mkdir(parents=True, exist_ok=True)
@@ -678,7 +682,7 @@ def write_build_diagnostics(archive_path: Path, result: Path) -> dict[str, dict]
 
     with ZipFile(archive_path) as archive:
         names = set(archive.namelist())
-        for module in MODULES:
+        for module in modules:
             log_name = BUILD_LOGS[module]
             text = read_zip_text(archive, log_name)
             exists = log_name in names
@@ -721,12 +725,12 @@ def copy_raw_summaries(archive_path: Path, result: Path) -> dict[str, str]:
     return texts
 
 
-def write_profile_csv(result: Path, profile_summary: str) -> dict[str, int]:
+def write_profile_csv(result: Path, profile_summary: str, modules: tuple[str, ...]) -> dict[str, int]:
     counts = parse_profile_counts(profile_summary)
     with (result / "profiles.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
         writer.writerow(("Module", "ProfileRoot", "GCDADuringTestBuild"))
-        for module in MODULES:
+        for module in modules:
             root = PROFILE_ROOTS[module]
             writer.writerow((module, root, counts.get(root.lower(), "")))
     return counts
@@ -736,6 +740,7 @@ def write_optimizer_summaries(
     result: Path,
     optimizer_results: dict[str, dict],
     final_lto_result: dict | None = None,
+    *, modules: tuple[str, ...],
 ) -> None:
     phases = (
         "compilation", "build-probe", "probe-LTO", "helper-LTO", "LTO-final",
@@ -755,7 +760,7 @@ def write_optimizer_summaries(
     with (result / "optimizer-summary.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
         writer.writerow(fields)
-        for module in MODULES:
+        for module in modules:
             data = optimizer_results[module]
             pk = {tuple(k.split("\t", 1)): v for k, v in data["phase_kind"].items()}
             row = [module, data["entry"], data["files"], data["remarks"], data["detailed"]]
@@ -778,7 +783,7 @@ def write_optimizer_summaries(
     with (result / "component-lto-inventory.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
         writer.writerow(("Module", "Phase", "LinkTarget", "OptRecordFiles", "RawSuccess", "RawFailure", "RawNote"))
-        for module in MODULES:
+        for module in modules:
             data = optimizer_results[module]
             files = {tuple(k.split("\t", 1)): v for k, v in data["phase_target_files"].items()}
             kinds_map = {tuple(k.split("\t", 2)): v for k, v in data["phase_target_kind"].items()}
@@ -793,7 +798,7 @@ def write_optimizer_summaries(
     with (result / "optimizer-counts.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
         writer.writerow(("Module", "Phase", "Category", "Outcome", "Count"))
-        for module in MODULES:
+        for module in modules:
             data = optimizer_results[module]
             decoded = []
             for key, value in data["category_count"].items():
@@ -812,7 +817,7 @@ def write_optimizer_summaries(
     with (result / "quality-counts.csv").open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.writer(out, quoting=csv.QUOTE_ALL)
         writer.writerow(("Module", "Phase", "Quality", "Count"))
-        for module in MODULES:
+        for module in modules:
             data = optimizer_results[module]
             decoded = []
             for key, value in data["quality_count"].items():
@@ -834,6 +839,7 @@ def write_module_summary(
     profiles: dict[str, int],
     optimizer_results: dict[str, dict],
     build_diag: dict[str, dict],
+    *, modules: tuple[str, ...],
 ) -> None:
     """One row per GCC-PGO module; all optimizer archives are required."""
     path = result / "pgo-module-summary.csv"
@@ -846,7 +852,7 @@ def write_module_summary(
     with path.open("w", newline="", encoding="utf-8-sig") as out:
         writer = csv.DictWriter(out, fieldnames=fields, quoting=csv.QUOTE_ALL)
         writer.writeheader()
-        for module in MODULES:
+        for module in modules:
             root = PROFILE_ROOTS[module]
             diag = build_diag[module]
             opt = optimizer_results[module]
@@ -877,6 +883,7 @@ def write_summary(
     raw: dict[str, str],
     final_lto_result: dict | None = None,
     ipa_result: dict | None = None,
+    *, modules: tuple[str, ...],
 ) -> None:
     map_summary = raw.get("pgo-profile-map.log", "")
     input_summary = raw.get("pgo-profile-input.log", "")
@@ -906,7 +913,7 @@ def write_summary(
     lines.append("")
     lines.append("PGO profiles used during the TEST build:")
     total_profiles = 0
-    for module in MODULES:
+    for module in modules:
         root = PROFILE_ROOTS[module]
         value = profiles.get(root.lower())
         if value is None:
@@ -930,7 +937,7 @@ def write_summary(
     lines.append("  Probe-LTO = LTO links of build probes (e.g. generic a.ltrans).")
     lines.append("  Helper-LTO = LTO links of auxiliary programs (e.g. minigzip, xz, xzdec).")
     lines.append("  These component LTRANS records are not the final LTO of static libraries in production Tor.")
-    for module in MODULES:
+    for module in modules:
         data = optimizer_results[module]
         pk = {tuple(k.split("\t", 1)): v for k, v in data["phase_kind"].items()}
         target_files = {tuple(k.split("\t", 1)): v for k, v in data["phase_target_files"].items()}
@@ -974,10 +981,10 @@ def write_summary(
         lines.append("  final-lto-location-decisions.csv and final-lto-location-files.csv break down unique success/failure records by location.")
         lines.append("  System headers are separate; unknown sources are not automatically attributed to Tor.")
     lines.append("")
-    lines.append("All seven GCC-PGO components must have their own opt-record archive; stats.py fails if an archive is missing or empty.")
+    lines.append("All active GCC-PGO components must have their own opt-record archive; stats.py fails if an archive is missing or empty.")
     lines.append("")
     lines.append("Build diagnostics by module (counts from captured build logs):")
-    for module in MODULES:
+    for module in modules:
         d = build_diag[module]
         lines.append(
             f"  {module:9} : coverage-mismatch={d['coverage_mismatch']}, "
@@ -1105,7 +1112,7 @@ def open_gen_build_logs(gen):
         with ZipFile(io.BytesIO(next(iter(unique.values())))) as z: yield z
 
 
-def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
+def profile_analysis(root,result,instance,gen_path,pgo_path,expected,modules):
     dest=result/'profiles'; dest.mkdir()
     gen=resolve_gen_path(root, instance, gen_path)
     pgo=pgo_path or root/'pgo'
@@ -1113,7 +1120,7 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
         raise ValueError(f'GCNO/GCDA inputs missing: {gen}, {pgo}. Supply --gen and --pgo, or --skip-profile-analysis.')
     notes={}; data={}; rawnotes={}
     def read_notes_zip(z):
-        for module in MODULES:
+        for module in modules:
             matches=[n for n in z.namelist() if n.rsplit('/',1)[-1]==module+'-gcno.tar.gz']
             if len(matches)!=1: raise ValueError(f'GCNO archive missing/ambiguous: {module}')
             blob=z.read(matches[0]); rawnotes[module]=blob
@@ -1128,7 +1135,7 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
         gen_audit = read_build_audit(z, result, 'GEN')
     def add(name,b):
         normalized=name.replace('\\','/').replace('#','/')
-        for module in MODULES:
+        for module in modules:
             if PROFILE_ROOTS[module]+'/' in normalized:
                 key=profile_key(normalized,module)
                 if key in data: raise ValueError('Duplicate GCDA: '+key)
@@ -1179,7 +1186,7 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
             w.writerow([key,status,runs,matched,unmatched,hashlib.sha256(b).hexdigest(),hashlib.sha256(nv).hexdigest() if nv else ''])
         for key in sorted(notes.keys()-data.keys()): w.writerow([key,'NO_GCDA','','','', '',hashlib.sha256(notes[key]).hexdigest()])
     lines=[f'GEN: {gen}',f'GCDA: {pgo}',f'GCNO objects: {len(notes)}',f'GCDA objects: {len(data)}',str(dict(counts)),'GCDA identity with TEST is not proven by counts alone; use the exact saved TEST input.','Function matching: version + ident + line checksum + CFG checksum + arc count. Stamp intentionally not required for merged profiles.','ArcSum is not function calls. EntryCount only where all entry arcs are directly counted; blank otherwise.','NO_GCDA notes may belong to unused code or helper programs.']
-    for module in MODULES:
+    for module in modules:
         k=PROFILE_ROOTS[module]; lines.append(f'{module}: GCDA={module_counts[k]}, TEST expected={expected.get(k)}')
         if module_counts[k]!=expected.get(k): lines.append('WARNING: input count differs from TEST')
     (dest/'profile-validation.txt').write_text('\n'.join(lines)+'\n',encoding='utf-8')
@@ -1189,7 +1196,7 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected):
 
 # Audit schemas are produced by the GEN/FINAL Dockerfiles. Keep evidence sources
 # separate: compile-db is a plan, verbose-log is an observed command line.
-AUDIT_COMPONENTS = (*MODULES, 'glibc')
+AUDIT_COMPONENTS = (*BASE_MODULES, 'glibc')
 AUDIT_FLAGS = ('Optimization', 'March', 'Mtune', 'LTO', 'PGO_last_seen',
                'ProfileDir', 'ProfileUpdate', 'StackProtector', 'StackClash',
                'CFProtection', 'AutoVarInit', 'Fortify', 'Export')
@@ -1899,12 +1906,20 @@ def make_statistics(
         names = set(archive.namelist())
         if "pgo-input-summary.txt" not in names:
             raise ValueError("Missing pgo-input-summary.txt in TEST ZIP.")
-        missing_logs = [BUILD_LOGS[m] for m in MODULES if BUILD_LOGS[m] not in names]
+        profile_counts = parse_profile_counts(read_zip_text(archive, "pgo-input-summary.txt"))
+        glibc_pgo = "build-glibc" in profile_counts or bool(names.intersection({
+            "glibc-pgo-configparms.txt", "glibc-pgo-smoke.log",
+            "glibc-opt-records.tar.gz", "glibc-opt-record-summary.txt",
+        }))
+        modules = BASE_MODULES + ("glibc",) if glibc_pgo else BASE_MODULES
+        if glibc_pgo and profile_counts.get("build-glibc", 0) < 1:
+            raise ValueError("Selective glibc PGO detected but no glibc profiles recorded in TEST input.")
+        missing_logs = [BUILD_LOGS[m] for m in modules if BUILD_LOGS[m] not in names]
         if missing_logs:
             raise ValueError("Missing build logs in TEST ZIP: " + ", ".join(missing_logs))
         required_opt = [
             item
-            for m in MODULES
+            for m in modules
             for item in (f"{m}-opt-records.tar.gz", f"{m}-opt-record-summary.txt")
         ]
         missing_opt = [name for name in required_opt if name not in names]
@@ -1930,10 +1945,10 @@ def make_statistics(
         result.mkdir(parents=True, exist_ok=True)
 
         raw = copy_raw_summaries(archive_path, result)
-        profiles = write_profile_csv(result, raw.get("pgo-input-summary.txt", ""))
-        build_diag = write_build_diagnostics(archive_path, result)
+        profiles = write_profile_csv(result, raw.get("pgo-input-summary.txt", ""), modules)
+        build_diag = write_build_diagnostics(archive_path, result, modules)
         if not skip_profile_analysis:
-            gen_audit = profile_analysis(root,result,instance,gen_path,pgo_path,profiles)
+            gen_audit = profile_analysis(root,result,instance,gen_path,pgo_path,profiles,modules)
         else:
             gen = resolve_gen_path(root, instance, gen_path)
             if gen.is_file():
@@ -1963,10 +1978,10 @@ def make_statistics(
         else:
             print("NOTE: input has no final Tor LTO dumps; processing legacy ZIP format.", flush=True)
 
-        opt_modules = list(MODULES)
+        opt_modules = list(modules)
         workers = min(max(1, jobs), len(opt_modules))
         print(
-            f"{instance.upper()} test: {len(MODULES)} GCC-PGO modules + "
+            f"{instance.upper()} test: {len(modules)} GCC-PGO modules + "
             f"{'final Tor LTO' if final_lto_result else 'legacy without final LTO'}, "
             "no nopgo build.",
             flush=True,
@@ -2002,12 +2017,12 @@ def make_statistics(
                     print(f"[{time.monotonic()-started:6.1f} s] {module:9} done", flush=True)
 
         # Keep deterministic module order in every output.
-        optimizer_results = {module: optimizer_results[module] for module in MODULES}
-        write_optimizer_summaries(result, optimizer_results, final_lto_result)
-        write_module_summary(result, profiles, optimizer_results, build_diag)
+        optimizer_results = {module: optimizer_results[module] for module in modules}
+        write_optimizer_summaries(result, optimizer_results, final_lto_result, modules=modules)
+        write_module_summary(result, profiles, optimizer_results, build_diag, modules=modules)
         write_summary(
             result, archive_path, instance, profiles, optimizer_results, build_diag, raw,
-            final_lto_result, ipa_result,
+            final_lto_result, ipa_result, modules=modules,
         )
 
         with (result / 'summary.txt').open('a', encoding='utf-8') as f:
@@ -2052,7 +2067,7 @@ def main() -> None:
     cli.add_argument("--instance", choices=("alpha", "beta"), help="defaults to the Alpha/Beta directory name")
     cli.add_argument("--input", type=Path, help="build-log ZIP; default <instance>-test-build-logs.zip if present, otherwise <instance>-export-build-logs.zip (relative to --root unless absolute)")
     cli.add_argument("--output", type=Path, help="output ZIP; default <root>/<instance>_pgo_statistics.zip")
-    cli.add_argument("--jobs", type=int, default=min(7, os.cpu_count() or 1), help="parallel modules; max 7")
+    cli.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="parallel modules; max 8")
     cli.add_argument("--progress", type=int, default=100, help="progress every N opt-record files")
     cli.add_argument(
         "--require-lto", action="store_true",
@@ -2089,7 +2104,7 @@ def main() -> None:
         output_path = root / output_name
 
     make_statistics(
-        root, archive_path, output_path, instance, min(args.jobs, 7), args.progress,
+        root, archive_path, output_path, instance, min(args.jobs, 8), args.progress,
         require_lto=args.require_lto,
         gen_path=(root / args.gen) if args.gen else None, pgo_path=(root / args.pgo) if args.pgo else None, skip_profile_analysis=args.skip_profile_analysis,
     )

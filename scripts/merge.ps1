@@ -199,7 +199,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-MODS = ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor')
+REQUIRED_MODS = ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor')
+MODS = REQUIRED_MODS + ('build-glibc',)
 MAGIC = b'adcg*26B' # GCC 16.2, little-endian x86; 4-byte magic + 4-byte version
 FUNC, SUMMARY, BASE = 0x01000000, 0xa1000000, 0x01a10000
 U32 = (1 << 32)-1
@@ -369,13 +370,20 @@ def transform(a,b,an,bn,den):
 
 def read_tree(root):
     profiles={}
-    for path in sorted(root.rglob('*.gcda')):
+    for path in sorted(p for m in MODS for p in (root / m).rglob('*.gcda')):
         rel=path.relative_to(root).as_posix()
         require(rel.split('/')[0] in MODS,'unknown module: '+rel)
         try: profiles[rel]=parse(path.read_bytes())
         except Exception as e:raise ValueError(f'{root}/{rel}: {e}') from e
-    require(all(any(k.startswith(m+'/') for k in profiles) for m in MODS),f'missing profile module in {root}')
+    require(all(any(k.startswith(m+'/') for k in profiles) for m in REQUIRED_MODS),f'missing profile module in {root}')
     return profiles
+
+
+def summary_key(rel,p):
+    # glibc shared-library profiling has independent libgcov roots.
+    scope = ('glibc-math' if rel.startswith('build-glibc/math/') else
+             'glibc-libc' if rel.startswith('build-glibc/') else 'tor-stack')
+    return scope,p.runs,p.summary
 
 
 def summaries(profiles,label):
@@ -383,16 +391,16 @@ def summaries(profiles,label):
     # recorded (runs,sum_max); recover the smallest congruent value that is
     # >= the observed maximum ARC count. Extra unseen wraps cannot be known.
     bounds=defaultdict(int); sizes=Counter()
-    for p in profiles.values():
-        key=p.runs,p.summary
+    for rel,p in profiles.items():
+        key=summary_key(rel,p)
         bounds[key]=max(bounds[key],p.max_arc)
         sizes[key]+=1
     result={}
-    for (r,s),mx in sorted(bounds.items()):
+    for (scope,r,s),mx in sorted(bounds.items()):
         wraps=max(0,(mx-s+U32)//(U32+1))
         corrected=s+wraps*(U32+1)
-        result[r,s]=corrected
-        if wraps: print(f'SUMMARY LOWER BOUND {label}: runs={r} stored={s} max_arc={mx} inferred={corrected} wraps>={wraps} files={sizes[r,s]}',flush=True)
+        result[scope,r,s]=corrected
+        if wraps: print(f'SUMMARY LOWER BOUND {label}: runs={r} stored={s} max_arc={mx} inferred={corrected} wraps>={wraps} files={sizes[scope,r,s]} scope={scope}',flush=True)
     return result
 
 
@@ -451,11 +459,11 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
     plans={}; group_summary=defaultdict(Fraction)
     for rel,p in t.items():
         q=o.get(rel)
-        st=ts[p.runs,p.summary]
-        so=osum[q.runs,q.summary] if q else 0
+        st=ts[summary_key(rel,p)]
+        so=osum[summary_key(rel,q)] if q else 0
         matches,estimate=plan_file(p,q,wa,wb,st,so)
         plans[rel]=(q,matches)
-        key=(p.runs,p.summary)
+        key=summary_key(rel,p)
         group_summary[key]=max(group_summary[key],estimate)
     require(output.is_dir() and not any(output.iterdir()),'output must be an empty staging directory')
     report=defaultdict(Counter); paths=[]
@@ -478,7 +486,7 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
             if len(matches)<sum(bool(f.key) for f in p.functions):stats['partial_files']+=1
         else:stats['target_files']+=1
         stats['files']+=1
-        estimate=group_summary[p.runs,p.summary]/divisor
+        estimate=group_summary[summary_key(rel,p)]/divisor
         sm=round_int(estimate.numerator,estimate.denominator)
         sm=max(actual_max,sm)
         if sm>U32: stats['saturated_summaries']+=1
