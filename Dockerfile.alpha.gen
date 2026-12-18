@@ -3143,6 +3143,10 @@ RUN echo '#!/usr/bin/env bash' > /usr/local/bin/start-tor.sh && \
     echo 'echo "[i] Tor GCC/GCOV profile collection enabled"' >> /usr/local/bin/start-tor.sh && \
     echo 'echo "[i] WebTunnel Go pprof enabled on port 6045"' >> /usr/local/bin/start-tor.sh && \
     echo 'echo "[i] nickname=$NICK"' >> /usr/local/bin/start-tor.sh && \
+    echo 'if ! grep -m1 "^flags" /proc/cpuinfo | grep -qw aes; then' >> /usr/local/bin/start-tor.sh && \
+    echo '    echo "[!] CPU does not expose AES-NI required by this image" >&2' >> /usr/local/bin/start-tor.sh && \
+    echo '    exit 1' >> /usr/local/bin/start-tor.sh && \
+    echo 'fi' >> /usr/local/bin/start-tor.sh && \
     echo 'if ! grep -m1 "^flags" /proc/cpuinfo | grep -qw pclmulqdq; then' >> /usr/local/bin/start-tor.sh && \
     echo '    echo "[!] CPU does not expose PCLMULQDQ required by this Silvermont image" >&2' >> /usr/local/bin/start-tor.sh && \
     echo '    exit 1' >> /usr/local/bin/start-tor.sh && \

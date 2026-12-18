@@ -3543,6 +3543,10 @@ RUN echo '#!/usr/bin/env bash' > /usr/local/bin/start-tor.sh && \
     echo 'set -euo pipefail' >> /usr/local/bin/start-tor.sh && \
     echo 'NICK=${NICKNAME:-WebTunnelBr}' >> /usr/local/bin/start-tor.sh && \
     echo 'echo "[i] Starting WebTunnel bridge with nickname=$NICK"' >> /usr/local/bin/start-tor.sh && \
+    echo 'if ! grep -m1 "^flags" /proc/cpuinfo | grep -qw aes; then' >> /usr/local/bin/start-tor.sh && \
+    echo '    echo "[!] CPU does not expose AES-NI required by this image" >&2' >> /usr/local/bin/start-tor.sh && \
+    echo '    exit 1' >> /usr/local/bin/start-tor.sh && \
+    echo 'fi' >> /usr/local/bin/start-tor.sh && \
     echo 'if ! grep -m1 "^flags" /proc/cpuinfo | grep -qw pclmulqdq; then' >> /usr/local/bin/start-tor.sh && \
     echo '    echo "[!] CPU does not expose PCLMULQDQ required by this Silvermont image" >&2' >> /usr/local/bin/start-tor.sh && \
     echo '    exit 1' >> /usr/local/bin/start-tor.sh && \
