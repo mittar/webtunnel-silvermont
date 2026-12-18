@@ -100,6 +100,10 @@ The resulting `pgo/build-tor/` directory is ready for the Stable build.
 - Full rebuild: use `--pull --no-cache`; cached rebuild: omit those two switches.
 - `--load`: load the result into the local Docker image store. Tagging and saving do not publish an image.
 
+All variants perform strict APT index updates and a full Debian
+runtime package upgrade whenever the runtime build stage is rebuilt.
+Use `--pull --no-cache` to ensure fresh base images and package updates.
+
 Pass build arguments using `--build-arg NAME=value`.
 Arguments that are not specified retain their Dockerfile defaults.
 
@@ -254,6 +258,16 @@ All variants verify the downloaded or cached Go toolchain archive against the of
 
 Additional metadata arguments are documented in the following OCI image metadata section.
 
+## Runtime library isolation
+
+Tor uses a dedicated glibc installation under `/opt/glibc`
+with an explicit ELF interpreter and RPATH.
+Debian system utilities retain their native runtime libraries.
+
+OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd and tcmalloc
+are statically linked into Tor.
+The build validates library provenance and runtime linkage.
+
 ## OCI image metadata
 
 The runtime stage includes OCI labels and project-specific `io.github.mittar.*` labels. Existing build commands need no changes. Optional build arguments populate additional metadata:
@@ -277,11 +291,22 @@ The runtime stage includes OCI labels and project-specific `io.github.mittar.*` 
 
 Pass these with `--build-arg NAME=value` when the values are known. By default, version labels refer to the embedded build logs, and the license label refers to `/usr/share/licenses/tor-webtunnel/README.txt`. `BUILD_REVISION` and `BUILD_CREATED` remain empty if omitted. Source references are build configuration metadata, not proof of the exact resolved revision of a moving branch.
 
+For builds from a clean Git checkout, optionally record the
+project repository revision:
+
+```powershell
+--build-arg "BUILD_REVISION=$(git rev-parse HEAD)"
+```
+
 ### Post-build metadata updates
 
 Use [setlabels.ps1](scripts/setlabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts actual component versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
 
-The script updates 15 selected labels using a temporary image tag and verifies the labels and unchanged RootFS layers before replacing the original tag. Other labels are inherited from the original image. Supply the corresponding `BUILD_*_VERSION` arguments at build time to replace their default build-log references. The image ID may change because its configuration metadata changes.
+The script updates selected OCI and project-specific metadata labels,
+including resolved source revisions, component versions and build settings.
+It preserves the original creation timestamp, removes obsolete metadata
+labels and verifies unchanged RootFS layers and runtime configuration
+before replacing the original tag. Supply the corresponding `BUILD_*_VERSION` arguments at build time to replace their default build-log references. The image ID may change because its configuration metadata changes.
 
 Run the following release workflows from the repository root. Stop the release workflow if the metadata update fails.
 
@@ -437,3 +462,7 @@ docker run --rm --entrypoint sh beta:stable -c 'id; ls -l /usr/bin/tor.debug; te
 ## Release validation
 
 Review the exported build logs, test results, PGO compatibility diagnostics and Tor version before publishing. The commands above do not push to Docker Hub. Host-specific maintenance and profile inspection commands are intentionally omitted.
+
+---
+
+*To boldly go where censorship says you cannot.*
