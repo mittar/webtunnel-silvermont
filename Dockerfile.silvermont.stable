@@ -2019,10 +2019,6 @@ RUN LOG="/build-logs/tor-source.log"; \
         echo "Commit timestamp:"; \
         git show -s --format='%ci' HEAD; \
         echo; \
-        sed -i '/^AC_INIT/ s/-dev]/]/' configure.ac; \
-        if grep '^AC_INIT' configure.ac | grep -Fq -- '-dev]'; then \
-            echo "ERROR: failed to remove -dev from Tor version"; exit 1; \
-        fi; \
         echo "Tor configure version:"; \
         grep '^AC_INIT' configure.ac | sed -n '1p' || true; \
         echo; \
@@ -2161,10 +2157,6 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
             cd /build-tor-tests; \
             git reset --hard HEAD; \
             git clean -fdx; \
-            sed -i '/^AC_INIT/ s/-dev]/]/' configure.ac; \
-            if grep '^AC_INIT' configure.ac | grep -F -- '-dev]'; then \
-                echo "ERROR: failed to remove -dev from Tor test version"; exit 1; \
-            fi; \
             grep '^AC_INIT' configure.ac; \
             if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then \
                 if [ "$(grep -Ec '^[[:space:]]*TOR_CHECK_LDFLAGS\(-rdynamic\)[[:space:]]*$' configure.ac || true)" != 1 ]; then \
