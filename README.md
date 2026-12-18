@@ -24,6 +24,8 @@ Example Docker Compose configurations for the published images:
 
 These examples assume a Linux Docker host with host networking and an HTTPS reverse proxy running on the host. Configure a valid TLS certificate and a WebTunnel-compatible proxy route for each bridge's URL, forwarding to the corresponding WebTunnel listener. The proxy must support the WebTunnel HTTP/1.1 upgrade and bidirectional connection. Keep the local WebTunnel and ORPort listeners off the public network. Host networking shares the host network namespace; use distinct, unused ports when running multiple bridges.
 
+All images also support isolated Docker bridge networking. Replace `network_mode: host` with `network_mode: bridge`, set `PT_PORT` to listen on `0.0.0.0`, and publish the WebTunnel listener port as required by the reverse proxy. Keep ORPort internal to the container. Ensure functional DNS and IPv6 connectivity if IPv6 is enabled. No Dockerfile or entrypoint modifications are required.
+
 Copy the chosen example to a local deployment directory as `compose.yaml`. Replace `NICKNAME`, `EMAIL`, and `WEBTUNNEL_URL` with your own values before starting the service. Use a distinct URL path for each bridge. Do not commit the resulting local deployment configuration or Tor identity data to a public repository.
 
 ```sh
