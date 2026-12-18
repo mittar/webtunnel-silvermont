@@ -1,5 +1,10 @@
 # Local profiling inputs and generated profile data
 /pgo/
+/alpha/pgo/*
+/beta/pgo/*
+/silvermont/pgo/*
+!/alpha/pgo/.gitkeep
+!/beta/pgo/.gitkeep
 *.gcda
 *.gcno
 *.pprof

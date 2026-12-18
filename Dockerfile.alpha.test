@@ -4,8 +4,8 @@
 # PGO PRODUCTION BUILD IMAGE - ALPHA
 #
 # Inputs expected in the Docker build context:
-#   build-tor/               raw GCC/GCOV profiles from dockerfile.gen
-#   webtunnel_merged.pprof   merged Go CPU profile
+#   alpha/pgo/                raw GCC/GCOV profiles from Dockerfile.alpha.gen
+#   alpha/webtunnel_merged.pprof   merged Go CPU profile
 #
 # Target:
 #   runtime        final production image; build logs are packed in
@@ -55,12 +55,12 @@ ARG NO_MISMATCH=0
 # ============================================================
 # ONE RUNTIME GCOV COLLECTION, MAPPED FOR EVERY GCC BUILD ROOT
 #
-# Copy the CONTENTS of GEN:/var/lib/tor/pgo into build context pgo/.
+# Copy the CONTENTS of GEN:/var/lib/tor/pgo into build context alpha/pgo/.
 # Tor, OpenSSL, Libevent, tcmalloc, zlib-ng, XZ, zstd and glibc use separate versionless build roots.
 # ============================================================
 FROM debian:sid-slim AS pgo-map
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-COPY pgo/ /profile-raw/
+COPY alpha/pgo/ /profile-raw/
 RUN set -euo pipefail; mkdir -p /mapped; \
     for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd build-glibc; do \
         test -d "/profile-raw/${root}"; \
@@ -2756,7 +2756,7 @@ RUN LOG="/build-logs/webtunnel-source.log"; \
 
 WORKDIR /src/main/server
 
-COPY webtunnel_merged.pprof \
+COPY alpha/webtunnel_merged.pprof \
     /build-profiles/webtunnel_merged.pprof
 
 RUN mkdir -p /build-logs/test-status; echo SKIP > /build-logs/test-status/webtunnel; LOG="/build-logs/go-pgo-build.log"; \

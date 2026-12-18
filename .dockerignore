@@ -2,11 +2,17 @@
 **
 !Dockerfile.*
 !.dockerignore
-!pgo/
-!pgo/**
-!webtunnel_merged.pprof
+!alpha/
+!alpha/pgo/
+!alpha/pgo/**
+!beta/
+!beta/pgo/
+!beta/pgo/**
+!silvermont/
+!silvermont/pgo/
+!silvermont/pgo/**
 
-# Exclude generated diagnostics and unused profile formats inside pgo/.
+# Exclude generated diagnostics and unused profile formats inside variant pgo/ directories.
 **/*.log
 **/*.zip
 **/*.tar
@@ -15,7 +21,8 @@
 **/*.profraw
 **/*.profdata
 **/*.pprof
-!webtunnel_merged.pprof
+!alpha/webtunnel_merged.pprof
+!beta/webtunnel_merged.pprof
 
 # Exclude local deployment, credentials and Tor identity/state data even
 # if accidentally placed inside the included PGO tree.

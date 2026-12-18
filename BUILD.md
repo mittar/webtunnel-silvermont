@@ -1,6 +1,6 @@
 # Build, validation and export
 
-The commands below reproduce the supplied Windows PowerShell build workflow. Run them from the appropriate build context with Docker and Buildx available. Use a separate context or switch the profile inputs when changing between Alpha and Beta; do not accidentally reuse the other channel's profile.
+The commands below reproduce the supplied Windows PowerShell build workflow. Run them from the repository root with Docker and Buildx available. Each profile-use Dockerfile reads its own variant directory; keep the profile sets separate.
 
 ## Quick start — Stable from a fresh clone
 
@@ -34,9 +34,9 @@ docker buildx inspect --bootstrap
 ### 3. Prepare the public PGO profiles
 
 ```powershell
-Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
+Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo
 
-$profiles = Get-ChildItem .\pgo\build-tor -Filter *.gcda -Recurse
+$profiles = Get-ChildItem .\silvermont\pgo\build-tor -Filter *.gcda -Recurse
 $profiles.Count
 ```
 
@@ -81,19 +81,23 @@ The resulting `beta:stable` image is available locally. Follow the [Stable](#sta
 
 | Dockerfile | Build context inputs |
 |---|---|
-| `Dockerfile.alpha.test` | `pgo/` (including `build-glibc/`), `webtunnel_merged.pprof` |
-| `Dockerfile.beta.test` | `pgo/`, `webtunnel_merged.pprof` |
-| `Dockerfile.beta.stable` | `pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
+| `Dockerfile.alpha.test` | `alpha/pgo/` (including `build-glibc/`), `alpha/webtunnel_merged.pprof` |
+| `Dockerfile.beta.test` | `beta/pgo/`, `beta/webtunnel_merged.pprof` |
+| `Dockerfile.beta.stable` | `silvermont/pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
 
-Sanitized Tor profiles for Stable are available in [pgo/build-tor.zip](pgo/build-tor.zip). Alpha and Beta full PGO builds require locally supplied profiles. Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha GEN. Do not copy Alpha-only glibc profiles into the Beta or Stable build context.
+Sanitized Tor profiles for Stable are available in [silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip). Place sanitized full PGO ZIP archives in `alpha/pgo/` or `beta/pgo/` and extract the matching profiles before building. Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha GEN. Do not copy Alpha-only glibc profiles into the Beta or Stable build context.
 
-To prepare the public Stable profiles, extract the archive from the repository root into a clean `pgo/` directory:
+To prepare the public Stable profiles, extract the archive from the repository root into a clean `silvermont/pgo/` directory:
 
 ```powershell
-Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
+Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo
 ```
 
-The resulting `pgo/build-tor/` directory is ready for the Stable build.
+The resulting `silvermont/pgo/build-tor/` directory is ready for the Stable build.
+
+For Alpha and Beta, extract the selected ZIP into a temporary directory outside the variant `pgo/` directory. If the ZIP contains an outer `Alpha/` or `Beta/` directory, copy the contents of its `pgo/` into the corresponding lowercase `alpha/pgo/` or `beta/pgo/` directory and copy `webtunnel_merged.pprof` into `alpha/` or `beta/`. Keep the ZIP itself in the matching `pgo/` directory. Do not mix existing profiles with a new set or leave nested profile trees such as `fullPGO/` in `pgo/`.
+
+Run all build commands below from the repository root with context `.`. ZIP archives are excluded by `.dockerignore`; Docker uses the extracted profiles. For strict GCC coverage mismatch checks use `NO_MISMATCH=0`.
 
 ## Build options
 

@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-18 | COMMON / BUILD / PGO | implemented | Separated Alpha, Beta and Stable PGO inputs into variant directories. |
 | 2026-12-18 | COMMON / BUILD / DOCS | implemented | Unified Alpha and Beta full-PGO builds under TEST naming. |
 | 2026-12-18 | PGO / TOOLS | implemented | Extended `sanitizepgo.py` to Go pprof and retained ZIP entry attributes; renamed `merge.py` to `mergepgo.py` and removed `merge.ps1`. |
 | 2026-12-18 | COMMON / DOCS | implemented | Documented isolated Docker bridge networking support. |

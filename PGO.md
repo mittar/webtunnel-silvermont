@@ -4,7 +4,7 @@ This guide describes the collection, inspection, optional merging and normalizat
 
 ## 1. Build instrumented GEN images
 
-Run from the appropriate Alpha or Beta build context in PowerShell. Use separate working contexts and profiles for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
+Run from the repository root in PowerShell. Keep separate profile directories for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
 
 `TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. Experimental `LOCALITY` is not available in GEN.
 
@@ -111,7 +111,7 @@ cp -a "$pgo_dir" "$export_dir"
 docker start "$container"
 ```
 
-Transfer the exported directory into the corresponding Windows build context as `pgo/`. Keep the Alpha and Beta data separate. Also transfer the matching Go samples into that context's `pgo/` directory.
+Transfer the exported directory into `alpha/pgo/` or `beta/pgo/` in the repository. Keep the Alpha and Beta data separate. Also transfer the matching Go samples into the corresponding variant's `pgo/` directory.
 
 ## 5. Extract GEN GCNO notes
 
@@ -137,7 +137,7 @@ If the channels are maintained in separate contexts, execute the corresponding i
 
 ## 6. Merge Go pprof samples on Windows
 
-Run separately in each build context. Replace the example image tag with the Go version used for that GEN build; using `golang:latest` is possible but less reproducible. Make sure the input glob includes only original samples, not previous merged profiles.
+Run separately from the `alpha/` or `beta/` directory. Replace the example image tag with the Go version used for that GEN build; using `golang:latest` is possible but less reproducible. Make sure the input glob includes only original samples, not previous merged profiles.
 
 ```powershell
 $goImage = 'golang:latest'
@@ -146,7 +146,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Go profile merge failed' }
 Copy-Item .\pgo\webtunnel_merged.pprof .\webtunnel_merged.pprof -Force
 ```
 
-Alpha and Beta production Dockerfiles use `COPY webtunnel_merged.pprof` from the build context root. Stable does not use Go PGO.
+Alpha and Beta TEST Dockerfiles read `alpha/webtunnel_merged.pprof` and `beta/webtunnel_merged.pprof`, respectively, from the repository-root build context. Stable does not use Go PGO.
 
 ## 7. Optional GCC profile merge and normalization
 
@@ -187,7 +187,7 @@ Both scripts scan the seven required `build-*` module directories and optional `
 
 ## 8. Analytical build before production
 
-Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha also exports `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the TEST input. Legacy Alpha and Beta retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
+Run the following build commands from the repository root. Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha also exports `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the TEST input. Legacy Alpha and Beta retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
 
 For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The default is `LOCALITY=0`. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 
@@ -213,6 +213,8 @@ Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-t
 
 ### Review analysis results
 
+For repository-root builds, copy the matching GEN and TEST build-log ZIPs into `alpha/` or `beta/` before running `stats.py` with the corresponding variant directory as `--root`.
+
 ```powershell
 # Set the analysis directory to the extracted log archive.
 Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
@@ -232,21 +234,21 @@ GEN builds with `PGO_GCOV_NOTES=1` and analytical builds with `PGO_OPT_RECORD=1`
 
 ## 9. Production release
 
-After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Stable production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Stable imports only `pgo/build-tor/`; the current build workflow expects 376 Tor profile files. Its other libraries do not use the Alpha/Beta full-library PGO profiles.
+After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Stable production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Stable imports only `silvermont/pgo/build-tor/`; the current build workflow expects 376 Tor profile files. Its other libraries do not use the Alpha/Beta full-library PGO profiles.
 
 Preserve build logs, source and toolchain metadata, profile provenance and test results for later comparison. Keep original production profiles and host-specific deployment data private.
 
 ## 10. Public sanitized Tor profiles
 
-The repository provides [pgo/build-tor.zip](pgo/build-tor.zip), containing 376 sanitized and run-normalized GCC 16.2 GCDA files derived from the production workload, intended for `Dockerfile.beta.stable`. Extract from the repository root into a clean `pgo/` directory (do not mix with older profiles):
+The repository provides [silvermont/pgo/build-tor.zip](silvermont/pgo/build-tor.zip), containing 376 sanitized and run-normalized GCC 16.2 GCDA files derived from the production workload, intended for `Dockerfile.beta.stable`. Extract from the repository root into a clean `silvermont/pgo/` directory (do not mix with older profiles):
 
 ```powershell
-Expand-Archive -LiteralPath .\pgo\build-tor.zip -DestinationPath .\pgo
+Expand-Archive -LiteralPath .\silvermont\pgo\build-tor.zip -DestinationPath .\silvermont\pgo
 ```
 
-The resulting `pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
+The resulting `silvermont/pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
 
-Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The public archive supplies Tor profiles only, not the library or Go profiles required for the full Alpha/Beta PGO workflow. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
+Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The Stable archive supplies Tor profiles only. Store Alpha and Beta sanitized full PGO ZIP archives in `alpha/pgo/` and `beta/pgo/`, respectively, and follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
 
 ### Creating sanitized profile archives
 

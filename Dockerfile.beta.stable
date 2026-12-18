@@ -3,7 +3,7 @@
 # ============================================================
 # BETA STABLE LIBRARIES + TOR-ONLY GCC PGO
 # Tor source defaults to the beta:test commit; library refs and flags are from beta:stable.
-# Input: pgo/build-tor/ (other profile roots are intentionally ignored).
+# Input: silvermont/pgo/build-tor/ (other profile roots are intentionally ignored).
 # WebTunnel Go PGO remains off, as in beta:stable.
 #
 # PGO_OPT_RECORD=1 saves component optimizer records and final integrated Tor LTO dumps.
@@ -60,7 +60,7 @@ ARG TESTS=0
 # ============================================================
 FROM debian:sid-slim AS pgo-map
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-COPY pgo/build-tor/ /profile-raw/build-tor/
+COPY silvermont/pgo/build-tor/ /profile-raw/build-tor/
 RUN set -euo pipefail; mkdir -p /mapped; \
     RAW_COUNT="$(find /profile-raw/build-tor -type f -name '*.gcda' | wc -l)"; \
     test "${RAW_COUNT}" -gt 0; \
