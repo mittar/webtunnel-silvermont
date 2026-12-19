@@ -6,7 +6,7 @@ This guide describes the collection, inspection, optional merging and normalizat
 
 Run from the repository root in PowerShell. Keep separate profile directories for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
 
-`TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. Experimental `LOCALITY` is not available in GEN.
+`TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. `LOCALITY`, `LOCALITY_SIZE_CUTOFF`, `INLINE_UNIT_GROWTH` and `IPA_CP_UNIT_GROWTH` are not available in GEN.
 
 Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both GEN and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
 
@@ -196,7 +196,7 @@ The merge script scans the seven required `build-*` module directories and optio
 
 Run the following build commands from the repository root. Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha also exports `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the TEST input. Legacy Alpha and Beta retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
 
-For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The default is `LOCALITY=0`. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
+For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The defaults are `LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=250`, `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. The cutoff applies only when locality is enabled. Keep the growth limits unchanged when isolating locality effects. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 
 ### Alpha
 

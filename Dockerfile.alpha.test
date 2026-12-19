@@ -1639,6 +1639,9 @@ ARG PGO_SINGLE_THREAD=0
 ARG TOR_BUILD_JOBS=16
 ARG MEMORY_HARDENING=1
 ARG LOCALITY=0
+ARG LOCALITY_SIZE_CUTOFF=250
+ARG INLINE_UNIT_GROWTH=24
+ARG IPA_CP_UNIT_GROWTH=6
 # PGO_OPT_RECORD=0: normal compact FINAL; 1: save GCC optimizer records for Tor + every PGO library.
 
 # 0 = auto-detect the new integrated topology's profile count. After the first
@@ -1818,7 +1821,19 @@ RUN LOG="/build-logs/tor-source.log"; \
             *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
         esac; \
         echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
-        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
+        case "${INLINE_UNIT_GROWTH}" in ''|*[!0-9]*) echo "ERROR: INLINE_UNIT_GROWTH must be a non-negative integer" >&2; exit 2 ;; esac; \
+        case "${IPA_CP_UNIT_GROWTH}" in ''|*[!0-9]*) echo "ERROR: IPA_CP_UNIT_GROWTH must be a non-negative integer" >&2; exit 2 ;; esac; \
+        TOR_GROWTH_FLAGS="--param=inline-unit-growth=${INLINE_UNIT_GROWTH} --param=ipa-cp-unit-growth=${IPA_CP_UNIT_GROWTH}"; \
+        export BASE_CFLAGS="${BASE_CFLAGS} ${TOR_GROWTH_FLAGS}"; \
+        case "${LOCALITY}" in \
+            0) ;; \
+            1) \
+                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^[1-9][0-9]{0,4}$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
+                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 1 to 65536" >&2; exit 2; \
+                fi; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}" ;; \
+            *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
         case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
         TOR_RECORD_FLAG=""; \
@@ -1882,7 +1897,7 @@ RUN LOG="/build-logs/tor-source.log"; \
             mkdir -p /build-logs/audit; \
             TOR_AUDIT_LINK_FLAGS="-Wl,-t,-t -Wl,-Map=/build-logs/audit/tor-link.map,--cref"; \
         fi; \
-        TOR_FINAL_LINK_EXTRA_FLAGS="${TOR_RECORD_FLAG} ${LTO_RECORD_FLAGS}${TOR_AUDIT_LINK_FLAGS:+ ${TOR_AUDIT_LINK_FLAGS}}"; \
+        TOR_FINAL_LINK_EXTRA_FLAGS="${TOR_GROWTH_FLAGS} ${TOR_RECORD_FLAG} ${LTO_RECORD_FLAGS}${TOR_AUDIT_LINK_FLAGS:+ ${TOR_AUDIT_LINK_FLAGS}}"; \
         if [ -n "${TOR_FINAL_LINK_EXTRA_FLAGS//[[:space:]]/}" ]; then \
             TOR_APP_INCLUDE_AM="src/app/include.am"; \
             if [ ! -f "${TOR_APP_INCLUDE_AM}" ]; then \
@@ -1893,9 +1908,9 @@ RUN LOG="/build-logs/tor-source.log"; \
                 echo "ERROR: ${TOR_APP_INCLUDE_AM} does not define src_app_tor_LDFLAGS"; \
                 exit 1; \
             fi; \
-            printf '\n# Final Tor-only GCC optimizer/LTO diagnostics\nsrc_app_tor_LDFLAGS += %s\n' \
+            printf '\n# Final Tor-only GCC optimization and LTO flags\nsrc_app_tor_LDFLAGS += %s\n' \
                 "${TOR_FINAL_LINK_EXTRA_FLAGS}" >> "${TOR_APP_INCLUDE_AM}"; \
-            echo "Added final-link diagnostic flags to ${TOR_APP_INCLUDE_AM} before autogen/configure."; \
+            echo "Added final-link flags to ${TOR_APP_INCLUDE_AM} before autogen/configure."; \
         fi; \
         if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then \
             if [ "$(grep -Ec '^[[:space:]]*TOR_CHECK_LDFLAGS\(-rdynamic\)[[:space:]]*$' configure.ac || true)" != 1 ]; then \
@@ -1982,7 +1997,15 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
             *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
         esac; \
         echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
-        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
+        case "${LOCALITY}" in \
+            0) ;; \
+            1) \
+                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^[1-9][0-9]{0,4}$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
+                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 1 to 65536" >&2; exit 2; \
+                fi; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}" ;; \
+            *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
         echo "============================================================"; \
         echo "TOR TEST SUITE - CLEAN NON-PGO BUILD"; \
         echo "============================================================"; \
@@ -2332,7 +2355,26 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
             *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
         esac; \
         echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
-        case "${LOCALITY}" in 0) ;; 1) export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality }" ;; *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; esac; \
+        TOR_GROWTH_FLAGS="--param=inline-unit-growth=${INLINE_UNIT_GROWTH} --param=ipa-cp-unit-growth=${IPA_CP_UNIT_GROWTH}"; \
+        export BASE_CFLAGS="${BASE_CFLAGS} ${TOR_GROWTH_FLAGS}"; \
+        TOR_MAKE_CFLAGS="$(grep -E '^CFLAGS[[:space:]]*=' Makefile)"; \
+        for flag in ${TOR_GROWTH_FLAGS}; do \
+            case " ${TOR_MAKE_CFLAGS} " in *" ${flag} "*) ;; *) echo "ERROR: missing ${flag} in Tor Makefile CFLAGS" >&2; exit 1 ;; esac; \
+        done; \
+        printf 'Configured Tor %s\n' "${TOR_MAKE_CFLAGS}"; \
+        case "${LOCALITY}" in \
+            0) ;; \
+            1) \
+                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^[1-9][0-9]{0,4}$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
+                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 1 to 65536" >&2; exit 2; \
+                fi; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}" ;; \
+            *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; \
+        esac; \
+        if [ "${LOCALITY}" = "1" ]; then \
+            TOR_MAKE_LDFLAGS="$(grep -E '^LDFLAGS[[:space:]]*=' Makefile)"; \
+            case " ${TOR_MAKE_LDFLAGS} " in *" --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF} "*) ;; *) echo "ERROR: missing LOCALITY_SIZE_CUTOFF in Tor Makefile LDFLAGS" >&2; exit 1 ;; esac; \
+        fi; \
         echo "============================================================"; \
         echo "TOR PGO BUILD"; \
         echo "============================================================"; \
@@ -2360,6 +2402,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         fi; \
         MISMATCH_FLAG=""; [ "${NO_MISMATCH}" = "1" ] && MISMATCH_FLAG="-Wno-error=coverage-mismatch"; \
         echo "Final Tor LTO flags were added to src/app/include.am before autogen/configure."; \
+        echo "Final Tor growth limits: --param=inline-unit-growth=${INLINE_UNIT_GROWTH} --param=ipa-cp-unit-growth=${IPA_CP_UNIT_GROWTH}"; \
         echo "Configure-generated global LDFLAGS are left unchanged."; \
         echo; \
         echo "------------------------------------------------------------"; \

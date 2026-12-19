@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-19 | COMMON / BUILD / METADATA | implemented | Added configurable Tor growth limits (24/6) and locality cloning cutoff (250), with locality remaining opt-in. Updated image labels and documentation. |
 | 2026-12-19 | ALPHA / BETA | verified | Published both images with updated upstream commits. Digests: Alpha `f775e2f9ded9`, Beta `09cf64fc0c6f`. |
 | 2026-12-19 | PGO / TOOLS / DOCS | fixed | Unified workspace selection in stats.py, mergepgo.py and normpgo.py; removed automatic Synology volume detection. |
 | 2026-12-19 | PGO / TOOLS / DOCS | fixed | Default mergepgo.py workspace to the repository root regardless of the current directory. |

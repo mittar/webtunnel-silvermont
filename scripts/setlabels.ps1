@@ -115,7 +115,7 @@ foreach ($component in $componentSources) {
 }
 $sourceLabels['io.github.mittar.webtunnel.commit'] = Get-VerifiedLogValue $logs['webtunnel-source.log'] '(?m)^(?:Actual commit[ \t]*:[ \t]*|WebTunnel commit:[ \t]*|WEBTUNNEL_ACTUAL_COMMIT=)([0-9a-f]{40})[ \t]*\r?$' 'WebTunnel commit'
 
-# Record only the two user-facing compilation options. Use actual build evidence.
+# Record user-facing compilation options. Use actual build evidence.
 $torBuild = [string]$logs['tor-pgo-build.log']
 $hardening = @([regex]::Matches($torBuild, '(?m)^MEMORY_HARDENING[ \t]*=[ \t]*([01])[ \t]*\r?$') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
 if ($hardening.Count -gt 1) { throw 'Conflicting MEMORY_HARDENING settings. Image unchanged.' }
@@ -131,8 +131,35 @@ if ($variant -cnotmatch '\.gen$') {
         $off = $linkFlags[0] -cmatch '(?:^|\s)-fno-ipa-reorder-for-locality(?:\s|$)'
         if ($on -and $off) { throw 'Conflicting Tor locality flags. Image unchanged.' }
         $sourceLabels['io.github.mittar.tor.locality'] = if ($on) { '1' } else { '0' }
+        $cutoffFlags = @([regex]::Matches($linkFlags[0], '(?:^|\s)--param=lto-partition-locality-size-cutoff(?:=\S*)?(?=\s|$)') | ForEach-Object { $_.Value.Trim() })
+        $cutoffValues = @($cutoffFlags | ForEach-Object {
+            $cutoffMatch = [regex]::Match($_, '^--param=lto-partition-locality-size-cutoff=([1-9][0-9]{0,4})$')
+            if (-not $cutoffMatch.Success -or [int]$cutoffMatch.Groups[1].Value -gt 65536) { throw 'Invalid LOCALITY_SIZE_CUTOFF setting. Image unchanged.' }
+            $cutoffMatch.Groups[1].Value
+        } | Select-Object -Unique)
+        if ($cutoffValues.Count -gt 1) { throw 'Conflicting LOCALITY_SIZE_CUTOFF settings. Image unchanged.' }
+        if ($cutoffValues.Count -eq 1) {
+            if (-not $on) { throw 'LOCALITY_SIZE_CUTOFF recorded without LOCALITY. Image unchanged.' }
+            $sourceLabels['io.github.mittar.tor.locality.size.cutoff'] = $cutoffValues[0]
+        }
+        elseif ($on) { Write-Warning 'LOCALITY_SIZE_CUTOFF was not recorded.' }
     }
     else { Write-Warning 'LOCALITY was not recorded.' }
+
+    $growthReports = @([regex]::Matches($torBuild, '(?m)^Final Tor growth limits:[ \t]*([^\r\n]*)\r?$') | ForEach-Object { $_.Groups[1].Value })
+    $growthValues = @($growthReports | ForEach-Object {
+        $growthMatch = [regex]::Match($_, '^--param=inline-unit-growth=([0-9]+)[ \t]+--param=ipa-cp-unit-growth=([0-9]+)[ \t]*$')
+        if (-not $growthMatch.Success) { throw 'Invalid Tor growth limit report. Image unchanged.' }
+        [PSCustomObject]@{ Inline = $growthMatch.Groups[1].Value; IpaCp = $growthMatch.Groups[2].Value }
+    })
+    $inlineGrowth = @($growthValues | ForEach-Object { $_.Inline } | Select-Object -Unique)
+    $ipaCpGrowth = @($growthValues | ForEach-Object { $_.IpaCp } | Select-Object -Unique)
+    if ($inlineGrowth.Count -gt 1) { throw 'Conflicting INLINE_UNIT_GROWTH settings. Image unchanged.' }
+    if ($ipaCpGrowth.Count -gt 1) { throw 'Conflicting IPA_CP_UNIT_GROWTH settings. Image unchanged.' }
+    if ($inlineGrowth.Count -eq 1) { $sourceLabels['io.github.mittar.tor.inline.unit.growth'] = $inlineGrowth[0] }
+    else { Write-Warning 'INLINE_UNIT_GROWTH was not recorded.' }
+    if ($ipaCpGrowth.Count -eq 1) { $sourceLabels['io.github.mittar.tor.ipa.cp.unit.growth'] = $ipaCpGrowth[0] }
+    else { Write-Warning 'IPA_CP_UNIT_GROWTH was not recorded.' }
 }
 
 
@@ -172,6 +199,7 @@ foreach ($key in $sourceLabels.Keys) { $labels[$key] = $sourceLabels[$key] }
 # Preserve existing labels except the extra metadata added by the previous script.
 $wanted = [ordered]@{}
 foreach ($property in $oldLabels.PSObject.Properties) {
+    if ($property.Name -ceq 'io.github.mittar.tor.locality.size.cutoff' -and -not $labels.Contains($property.Name)) { continue }
     if ($property.Name -match '^io\.github\.mittar\.(?:build\.arg\.|tests\.|tor\.(?:cflags|ldflags|build\.jobs\.effective)$|build\.logs\.sha256$|libgcc\.|[a-z0-9-]+\.source\.ref$)') { continue }
     $wanted[$property.Name] = [string]$property.Value
 }
