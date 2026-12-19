@@ -216,7 +216,7 @@ def summaries(profiles,label):
 
 
 def weights(target,other,wa,wb,divisor):
-    # wa/wb refer here to target/other (not necessarily Alpha/Beta).
+    # wa/wb refer here to target/other (not necessarily alpha/beta).
     # Weighted per-run average on a single-run basis.
     an=wa*other.runs; bn=wb*target.runs
     den=(wa+wb)*other.runs*target.runs*divisor
@@ -261,10 +261,10 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
     ra,rb=(Fraction(x.strip()) for x in ratio.split(':'))
     require(0<ra<=2147483647 and 0<rb<=2147483647,'ratio values out of range')
     frac=ra/(ra+rb); alpha_weight,beta_weight=frac.numerator,frac.denominator-frac.numerator
-    print(f'Normalized Alpha:Beta = {alpha_weight}:{beta_weight}; weighted per-run mean',flush=True)
+    print(f'Normalized alpha:beta = {alpha_weight}:{beta_weight}; weighted per-run mean',flush=True)
     ap=read_tree(a);bp=read_tree(b)
-    sa=summaries(ap,'Alpha');sb=summaries(bp,'Beta')
-    t,o,ts,osum,wa,wb=(ap,bp,sa,sb,alpha_weight,beta_weight) if target=='Alpha' else (bp,ap,sb,sa,beta_weight,alpha_weight)
+    sa=summaries(ap,'alpha');sb=summaries(bp,'beta')
+    t,o,ts,osum,wa,wb=(ap,bp,sa,sb,alpha_weight,beta_weight) if target=='alpha' else (bp,ap,sb,sa,beta_weight,alpha_weight)
     divisor=1
     print('Global counter scaling: disabled; Tor and library merging enabled; all files normalized to runs=1',flush=True)
     plans={}; group_summary=defaultdict(Fraction)
@@ -369,7 +369,7 @@ def default_workdir():
 
 
 def profile_dir(root, name):
-    candidates = [p for p in (root/name/'pgo', root/name.lower()/'pgo') if p.is_dir()]
+    candidates = [p for p in (root/name/'pgo', root/name.capitalize()/'pgo') if p.is_dir()]
     require(candidates, f'{name} PGO directory not found under {root}')
     if len(candidates) == 2:
         require(candidates[0].samefile(candidates[1]), f'Ambiguous {name} PGO directories: {candidates}')
@@ -423,7 +423,7 @@ def worker():
     tool='gcov-dump-16'
     version=subprocess.check_output([tool,'--version'],text=True).splitlines()[0]
     require(re.search(r'\b16\.2(?:\.\d+)?\b',version),f'GCC 16.2 required, got {version}')
-    target=os.environ['TARGET'];require(target in ('Alpha','Beta'),'invalid target')
+    target=os.environ['TARGET'];require(target in ('alpha','beta'),'invalid target')
     uid, gid = os.environ.get('MERGE_UID'), os.environ.get('MERGE_GID')
     require((uid is None) == (gid is None), 'Incomplete worker identity')
     if uid is not None:
@@ -460,11 +460,11 @@ def publish(stage, output, backup):
 
 
 def host_main(argv=None):
-    parser = argparse.ArgumentParser(description='Run-normalized Alpha/Beta PGO averaging for GCC 16.2 (Windows/Linux).',
-        epilog='Ratio is always Alpha:Beta. Use original training profiles; stop profile writers first. Docker validates every output with GCC 16.2. Previous successful output is replaced only after validation.')
-    parser.add_argument('--target', '-Target', required=True, type=str.capitalize, choices=('Alpha','Beta'))
-    parser.add_argument('--ratio', '-Ratio', default='1:1', help='Positive Alpha:Beta weights, default 1:1; up to six decimal places.')
-    parser.add_argument('--workdir', '-WorkDir', type=Path, default=default_workdir(), help='Workspace containing Alpha/pgo and Beta/pgo (also lowercase); default current directory (parent when named scripts).')
+    parser = argparse.ArgumentParser(description='Run-normalized alpha/beta PGO averaging for GCC 16.2 (Windows/Linux).',
+        epilog='Ratio is always alpha:beta. Use original training profiles; stop profile writers first. Docker validates every output with GCC 16.2. Previous successful output is replaced only after validation.')
+    parser.add_argument('--target', '-Target', required=True, type=str.lower, choices=('alpha','beta'))
+    parser.add_argument('--ratio', '-Ratio', default='1:1', help='Positive alpha:beta weights, default 1:1; up to six decimal places.')
+    parser.add_argument('--workdir', '-WorkDir', type=Path, default=default_workdir(), help='Workspace containing alpha/pgo and beta/pgo (also Alpha/pgo and Beta/pgo); default current directory (parent when named scripts).')
     args = parser.parse_args(argv)
     require(re.fullmatch(r'\s*[0-9]+(?:\.[0-9]{1,6})?\s*:\s*[0-9]+(?:\.[0-9]{1,6})?\s*',args.ratio),'invalid ratio')
     ratio = ':'.join(x.strip() for x in args.ratio.split(':'))
@@ -472,7 +472,7 @@ def host_main(argv=None):
     require(0<ra<=2147483647 and 0<rb<=2147483647,'ratio values out of range')
     root = args.workdir.expanduser().resolve(strict=True)
     require(root.is_dir(), f'Working directory not found: {root}')
-    alpha, beta = profile_dir(root,'Alpha'), profile_dir(root,'Beta')
+    alpha, beta = profile_dir(root,'alpha'), profile_dir(root,'beta')
     require(alpha != beta and alpha not in beta.parents and beta not in alpha.parents, 'Input trees overlap')
     docker = shutil.which('docker')
     require(docker, 'docker was not found in PATH')
@@ -488,15 +488,15 @@ def host_main(argv=None):
         require(not output.is_symlink() and (not output.exists() or output.is_dir()), f'Unsafe output path: {output}')
         # A previous interrupted publication may have left a backup. Never
         # silently overwrite or remove it: make the operator recover it first.
-        require(output.exists() or not any(output_root.glob(f'.{target}.backup-*')),
+        require(output.exists() or not any(any(output_root.glob(f'.{name}.backup-*')) for name in (target, target.capitalize())),
                 f'Previous backup exists without current output; recover it first: {output_root}')
         stage = Path(tempfile.mkdtemp(prefix=f'{target}-', dir=staging_root))
         # mkdtemp uses 0700, which is writable by the worker's mapped UID.
         token = uuid.uuid4().hex
         backup = output_root/f'.{target}.backup-{token}'
         name = f'webtunnel-pgo-merge-{token}'
-        print('========== RUN-NORMALIZED ALPHA / BETA PGO MERGE ==========')
-        print(f'Requested Alpha:Beta : {ratio}\nTarget              : {target}\nOutput directory    : {output}')
+        print('========== RUN-NORMALIZED alpha / beta PGO MERGE ==========')
+        print(f'Requested alpha:beta : {ratio}\nTarget              : {target}\nOutput directory    : {output}')
         print('Weighted per-run mean; target layout preserved; common overflow protection.')
         print('No gcov-tool merge or rewrite. Source GCDA trees are mounted read-only.', flush=True)
         command = [docker,'run','--rm',*(['--network=host'] if sys.platform.startswith('linux') else []),'--name',name,'-e',f'RATIO={ratio}','-e',f'TARGET={target}',*identity,
@@ -520,7 +520,7 @@ def host_main(argv=None):
             for module in sorted(output.iterdir()):
                 if module.is_dir():
                     print(f'{module.name:20} {sum(1 for _ in module.rglob("*.gcda"))}')
-            print(f'\nDONE: target {target}; Alpha:Beta mean weights {ratio}; output: {output}')
+            print(f'\nDONE: target {target}; alpha:beta mean weights {ratio}; output: {output}')
         finally:
             if clean_stage:
                 remove_staging(stage)

@@ -9,24 +9,24 @@ Requires Python 3.7+, Docker with Linux containers, and network access to Debian
 Windows (from `scripts/`):
 
 ```powershell
-py mergepgo.py --target Alpha --ratio 1:1
-py mergepgo.py --target Beta --ratio 1:1
-py mergepgo.py --target Alpha --ratio 1:1 --workdir ..
+py mergepgo.py --target alpha --ratio 1:1
+py mergepgo.py --target beta --ratio 1:1
+py mergepgo.py --target alpha --ratio 1:1 --workdir ..
 ```
 
 Linux / Synology (from `scripts/`):
 
 ```sh
-python3 mergepgo.py --target Alpha --ratio 1:1
-python3 mergepgo.py --target Beta --ratio 1:1
-python3 mergepgo.py --target Alpha --ratio 1:1 --workdir /volume1/docker
+python3 mergepgo.py --target alpha --ratio 1:1
+python3 mergepgo.py --target beta --ratio 1:1
+python3 mergepgo.py --target alpha --ratio 1:1 --workdir /volume1/docker
 ```
 
-The default workspace is the current working directory, or its parent when the directory is named `scripts` (case-insensitive). No Git metadata or Dockerfiles are required. From the workspace root, run `py scripts/mergepgo.py` on Windows or `python3 scripts/mergepgo.py` on Linux with the same arguments when the script is in `scripts/`. Use `--workdir` to override the workspace; relative paths resolve against the current directory. Both uppercase and lowercase Alpha/Beta directory names are supported.
+The default workspace is the current working directory, or its parent when the directory is named `scripts` (case-insensitive). No Git metadata or Dockerfiles are required. From the workspace root, run `py scripts/mergepgo.py` on Windows or `python3 scripts/mergepgo.py` on Linux with the same arguments when the script is in `scripts/`. Use `--workdir` to override the workspace; relative paths resolve against the current directory. The `--target` value is case-insensitive. Legacy `Alpha/pgo` and `Beta/pgo` input directories remain supported.
 
-The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`.
+The ratio is always alpha:beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`.
 
-The seven required `build-*` modules and optional `build-glibc/` are scanned. Alpha-only glibc profiles remain target-only and are normalized when Alpha is the target; they are not added to a Beta target. Independent glibc summary groups are kept separate. Input profiles are mounted read-only. Output is written to `PGO-Merged/Alpha` or `PGO-Merged/Beta` after successful validation with `gcov-dump-16`.
+The seven required `build-*` modules and optional `build-glibc/` are scanned. Alpha-only glibc profiles remain target-only and are normalized when `alpha` is the target; they are not added to a `beta` target. Independent glibc summary groups are kept separate. Input profiles are mounted read-only. Output is written to `PGO-Merged/alpha` or `PGO-Merged/beta` after successful validation with `gcov-dump-16`. On case-sensitive filesystems, existing `PGO-Merged/Alpha` and `PGO-Merged/Beta` directories are left untouched. Do not run older and newer script versions concurrently.
 
 Linux uses Docker host networking. Windows retains the default Docker network. Failed container runs preserve staging data for diagnostics and leave previous successful output unchanged.
 
@@ -34,7 +34,7 @@ Use original collected profiles rather than previously normalized or merged prof
 
 ## normpgo.py
 
-Supports Linux, including Synology DSM. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Stop the GEN container before normalizing its profiles. Select `--instance alpha|beta` or `--targetdir`; exactly one is required. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). From `scripts/`:
+Supports Linux, including Synology DSM. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Stop the GEN container before normalizing its profiles. Select `--instance alpha|beta|silvermont` or `--targetdir`; exactly one is required. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). From `scripts/`:
 
 ```sh
 python3 normpgo.py --instance alpha --test
@@ -43,7 +43,7 @@ python3 normpgo.py --instance alpha
 
 The first command is a dry run. The second modifies local GCDA files, normalizes counts to one run without merging, and creates a backup beside the script. Supports GCC 16.2 GCDA only. Recovery of wrapped `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)).
 
-To normalize profiles in a different directory, including a Docker volume, specify the PGO directory directly. The directory must contain the same `build-*` module layout as the GEN profiles. Relative paths resolve against the current directory; absolute paths are supported.
+To normalize profiles in a different directory, including a Docker volume, specify the PGO directory directly. The directory must contain at least one GCDA file within a `build-*` module directory. Relative paths resolve against the current directory; absolute paths are supported.
 
 ```sh
 python3 normpgo.py --targetdir /mnt/pgo --test
@@ -52,7 +52,7 @@ python3 normpgo.py --targetdir /mnt/pgo
 
 Backups remain beside the script. No automatic Docker volume discovery is performed.
 
-The seven required `build-*` modules and optional `build-glibc/` are scanned. Unrelated directories and ZIP archives are ignored.
+All existing `build-*` module directories are scanned recursively for GCDA files. No specific modules are required. Unrelated directories and ZIP archives are ignored.
 
 To normalize local profile copies from the workspace root with scripts in `scripts/`:
 
@@ -61,6 +61,8 @@ python3 scripts/normpgo.py --instance alpha --test
 python3 scripts/normpgo.py --instance alpha
 python3 scripts/normpgo.py --instance beta --test
 python3 scripts/normpgo.py --instance beta
+python3 scripts/normpgo.py --instance silvermont --test
+python3 scripts/normpgo.py --instance silvermont
 ```
 
 ## stats.py

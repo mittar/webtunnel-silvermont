@@ -157,27 +157,27 @@ Use [mergepgo.py](scripts/mergepgo.py) on Windows or Linux, including Synology D
 Windows (from `scripts/`):
 
 ```powershell
-py mergepgo.py --target Alpha --ratio 1:1
-py mergepgo.py --target Beta --ratio 1:1
+py mergepgo.py --target alpha --ratio 1:1
+py mergepgo.py --target beta --ratio 1:1
 ```
 
 Linux / Synology (from `scripts/`):
 
 ```sh
-python3 mergepgo.py --target Alpha --ratio 1:1
-python3 mergepgo.py --target Beta --ratio 1:1
+python3 mergepgo.py --target alpha --ratio 1:1
+python3 mergepgo.py --target beta --ratio 1:1
 ```
 
 The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive), without requiring Git metadata or Dockerfiles. Use `--workdir` to override it; relative paths resolve against the current directory. For example, from the repository root on Windows:
 
 ```powershell
-py -3 scripts/mergepgo.py --target Alpha --ratio 1:1
-py -3 scripts/mergepgo.py --target Beta --ratio 1:1
+py -3 scripts/mergepgo.py --target alpha --ratio 1:1
+py -3 scripts/mergepgo.py --target beta --ratio 1:1
 ```
 
 On Linux, use `python3` instead of `py -3`.
 
-The ratio is Alpha:Beta. Compatible Tor and library profiles are averaged per run, while unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged/Alpha` or `PGO-Merged/Beta`. Input profiles remain unchanged. Validate the output before using it in a build.
+The ratio is alpha:beta. Compatible Tor and library profiles are averaged per run, while unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged/alpha` or `PGO-Merged/beta`. Input profiles remain unchanged. Validate the output before using it in a build.
 
 Use original collected profiles for merging. Standalone normalization before merging is unnecessary and may introduce additional rounding.
 
