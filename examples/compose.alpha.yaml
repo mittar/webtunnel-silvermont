@@ -13,6 +13,8 @@ services:
       - ALL
     tmpfs:
       - /etc/tor:rw,noexec,nosuid,size=1m,uid=101,gid=65538,mode=0750
+      # Optional: writable /tmp for auxiliary tools; not required by Tor.
+      # - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
     environment:
       - NICKNAME=ExampleAlpha
       - PT_PORT=127.0.0.1:14000

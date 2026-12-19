@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-19 | COMMON / DOCS | implemented | Added optional /tmp tmpfs to Compose examples. |
 | 2026-12-19 | COMMON / DOCS | implemented | Aligned release build examples, metadata documentation and PGO workflow instructions. |
 | 2026-12-19 | STABLE / PGO | implemented | Removed the obsolete Tor PGO archive. |
 | 2026-12-19 | BETA / STABLE / BUILD | implemented | Preserve upstream Tor version strings across all builds. |
