@@ -220,7 +220,7 @@ Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-t
 
 ### Review analysis results
 
-Run `stats.py` directly from the repository root. Matching GEN and TEST build logs may remain in the root or the corresponding `alpha/` or `beta/` directory. GCDA defaults to the matching variant's `pgo/` directory when present, otherwise the working directory's `pgo/`.
+Run `stats.py` from the repository root or `scripts/`. Matching GEN and TEST build logs may remain in the root or the corresponding `alpha/` or `beta/` directory. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise its public PGO ZIP. Use `--pgo` if the exact TEST input differs.
 
 ```powershell
 # Set the analysis directory to the extracted log archive.
@@ -228,13 +228,15 @@ Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
     Select-String -Pattern 'GCDA count|coverage-mismatch|missing-profile|not-found profile'
 
 # Run from the repository root; select the matching variant:
-py -3 scripts/stats.py --instance alpha
-py -3 scripts/stats.py --instance beta
+py -3 scripts/stats.py alpha
+py -3 scripts/stats.py beta
 # Explicit --input selects the requested archive and can infer the variant:
 py -3 scripts/stats.py --input beta-test-build-logs.zip
+# From scripts/:
+py -3 stats.py beta
 ```
 
-Without `--input`, `stats.py` selects TEST before legacy EXPORT, searching the working directory and its matching variant subdirectory: `alpha-test-build-logs.zip` then the legacy `alpha-export-build-logs.zip`, or `beta-test-build-logs.zip` then the legacy `beta-export-build-logs.zip`. Explicit `--input` always overrides this selection. If both variants are available, specify `--instance` or `--input`. The selected archive must contain the optimizer records required for full analysis. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
+Without `--input`, `stats.py` selects `alpha-test-build-logs.zip` or `beta-test-build-logs.zip` in the working directory or matching variant subdirectory. Explicit `--input` always overrides this selection. If both variants are available, specify `alpha`, `beta`, `--instance` or `--input`. Missing automatic GEN/GCDA inputs or GEN notes skip GCOV analysis with a warning in the console and summary. Production TEST logs without optimizer records remain usable; unavailable diagnostics are reported separately. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
 
 Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
 

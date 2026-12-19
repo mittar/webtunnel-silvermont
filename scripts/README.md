@@ -66,22 +66,24 @@ python3 normpgo.py --targetdir beta/pgo
 
 ## stats.py
 
-Requires Python 3.10+; `orjson` is optional. Run from the repository root or any workspace containing the profile-use build-log ZIP, matching GEN build-log ZIP (or GEN image TAR), and exact PGO input used for the profile-use build.
+Requires Python 3.10+; `orjson` is optional. Run from the repository root, `scripts/`, or another workspace containing the TEST build-log ZIP.
 
-For full analysis, GEN builds must use `--build-arg PGO_GCOV_NOTES=1` and profile-use builds must use `--build-arg PGO_OPT_RECORD=1`.
+For GCOV analysis, use GEN logs built with `--build-arg PGO_GCOV_NOTES=1` and the matching GCDA input. For optimizer and LTO diagnostics, use TEST logs built with `--build-arg PGO_OPT_RECORD=1`. Production TEST logs without optimizer records are also supported.
 
-By default, the script selects the matching TEST build-log ZIP, falling back to legacy EXPORT archives. TEST and GEN logs are searched in the working directory and its matching variant subdirectory; GCDA defaults to `alpha/pgo/` or `beta/pgo/` when present, otherwise `pgo/`. The variant is inferred from a named input ZIP or a single available variant; specify `--instance` or `--input` when both variants are present. Use `--input`, `--gen` and `--pgo` to override the defaults.
+TEST and GEN logs are searched in the working directory and its matching variant subdirectory. From `scripts/`, paths resolve against the repository root. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise `alpha/alphaPGO.zip` or `beta/betaPGO.zip`. Use `--pgo` for the exact saved TEST input if different; automatic selection does not prove identity. The variant is inferred from a named input ZIP or a single available variant; specify `alpha`, `beta`, `--instance` or `--input` when both variants are present. Use `--input`, `--gen` and `--pgo` to override the defaults.
 
 ```powershell
 # From the repository root:
-py -3 scripts/stats.py --instance alpha
-py -3 scripts/stats.py --instance beta
+py -3 scripts/stats.py alpha
+py -3 scripts/stats.py beta
 py -3 scripts/stats.py --input alpha-test-build-logs.zip
+# From scripts/:
+py -3 stats.py beta
 ```
 
-Use `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against `--root`. The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics, GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
+Use `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against the effective working directory (`--root`, or the repository root when run from `scripts/`). The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics and available GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
 
-The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. `stats.py` requires nonempty optimizer-record archives for all active GCC-PGO components: eight for selective glibc PGO in current Alpha, seven for Beta or older Alpha logs. The component set is detected from the TEST input; missing glibc evidence is not silently ignored when glibc PGO is detected. It is intended for Alpha/Beta full-PGO analysis, not Stable's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip optimizer-record analysis. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
+The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. The active component set is detected from the TEST input: eight for selective glibc PGO in current Alpha, seven for Beta or older Alpha logs. Missing optimizer records are reported as unavailable, not zero; missing automatic GEN/GCDA inputs or GEN notes skip GCOV analysis with a warning in the console and summary. Invalid explicit input paths and malformed diagnostic data remain errors. The script is intended for Alpha/Beta full-PGO analysis, not Stable's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip available optimizer records. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
 
 ## sanitizepgo.py
 

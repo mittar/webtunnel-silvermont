@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 r"""Create PGO statistics for one test build (ALPHA or BETA), no nopgo comparison.
 
-Run from the repository root or another build-log directory.
+Run from the repository root, scripts/ or another build-log directory.
     py -3 scripts/stats.py --instance alpha  # repository root
+    py -3 stats.py --instance beta          # scripts/
     # --root selects another working directory; --input selects a specific ZIP.
 
 Default input (root and matching variant subdirectory, per instance):
-    alpha-test-build-logs.zip, then alpha-export-build-logs.zip
-    beta-test-build-logs.zip, then beta-export-build-logs.zip
+    alpha-test-build-logs.zip or beta-test-build-logs.zip
 An explicit --input always overrides this selection.
 
 Output:
@@ -16,10 +16,9 @@ Output:
 The script analyzes every GCC/GCOV-PGO component in the test stack:
 Tor, OpenSSL, libevent, tcmalloc, zlib-ng, XZ and zstd, plus selective glibc PGO when present.
 
-The matching test Dockerfiles save -fsave-optimization-record data for all
-active components. stats.py therefore requires their nested
-*-opt-records.tar.gz archives and their summaries; a missing or empty archive
-is treated as an incomplete analysis build, not as zero optimizations.
+The matching TEST Dockerfiles can save -fsave-optimization-record data.
+Available optimizer records are analyzed; missing records are reported as
+unavailable, not as zero optimizations. Production TEST logs are supported.
 
 It also reads the exact .gcda profile counts and captured compiler diagnostics
 from that test build. Per-component LTRANS records are explicitly separated into build probes and
@@ -841,7 +840,7 @@ def write_module_summary(
     build_diag: dict[str, dict],
     *, modules: tuple[str, ...],
 ) -> None:
-    """One row per GCC-PGO module; all optimizer archives are required."""
+    """One row per GCC-PGO module, with unavailable optimizer counts left blank."""
     path = result / "pgo-module-summary.csv"
     fields = (
         "Module", "ProfileRoot", "GCDADuringTestBuild",
@@ -855,7 +854,7 @@ def write_module_summary(
         for module in modules:
             root = PROFILE_ROOTS[module]
             diag = build_diag[module]
-            opt = optimizer_results[module]
+            opt = optimizer_results.get(module)
             writer.writerow({
                 "Module": module,
                 "ProfileRoot": root,
@@ -866,10 +865,10 @@ def write_module_summary(
                 "MissingProfile": diag["missing_profile"],
                 "ProfileNotFound": diag["profile_not_found"],
                 "FprofileUseMentions": diag["fprofile_use_mentions"],
-                "OptRecordArchive": "yes",
-                "OptRecordFiles": opt["files"],
-                "OptimizerRemarks": opt["remarks"],
-                "SelectedDecisions": opt["detailed"],
+                "OptRecordArchive": "yes" if opt is not None else "unavailable",
+                "OptRecordFiles": opt["files"] if opt is not None else "",
+                "OptimizerRemarks": opt["remarks"] if opt is not None else "",
+                "SelectedDecisions": opt["detailed"] if opt is not None else "",
             })
 
 
@@ -908,7 +907,7 @@ def write_summary(
     lines.append(f"{instance.upper()} test - PGO statistics (no comparison with nopgo)")
     lines.append("")
     lines.append(f"Input: {archive_path.name}")
-    lines.append("Optimizations are analyzed from this TEST build; GCOV input is recorded separately.")
+    lines.append("Available optimizer records are analyzed from this TEST build; GCOV input is recorded separately.")
     lines.append("GCOV analysis (when enabled) reads separate GEN and GCDA inputs; their identity with TEST must be ensured.")
     lines.append("")
     lines.append("PGO profiles used during the TEST build:")
@@ -938,7 +937,10 @@ def write_summary(
     lines.append("  Helper-LTO = LTO links of auxiliary programs (e.g. minigzip, xz, xzdec).")
     lines.append("  These component LTRANS records are not the final LTO of static libraries in production Tor.")
     for module in modules:
-        data = optimizer_results[module]
+        data = optimizer_results.get(module)
+        if data is None:
+            lines.append(f"  {module:9} : optimizer records unavailable")
+            continue
         pk = {tuple(k.split("\t", 1)): v for k, v in data["phase_kind"].items()}
         target_files = {tuple(k.split("\t", 1)): v for k, v in data["phase_target_files"].items()}
         probe_lto_files = sum(v for (phase, _target), v in target_files.items() if phase == "probe-LTO")
@@ -961,7 +963,7 @@ def write_summary(
             f"failure={pk.get(('LTO-final', 'failure'), 0)}, note={pk.get(('LTO-final', 'note'), 0)}"
         )
     else:
-        lines.append("  Not captured (older build ZIP without separate final-LTO archives).")
+        lines.append("  Not available (missing or incomplete final-LTO archives).")
     if ipa_result:
         stages = ", ".join(f"{key}={value}" for key, value in sorted(ipa_result["stage_counts"].items()))
         lines.append(
@@ -981,7 +983,7 @@ def write_summary(
         lines.append("  final-lto-location-decisions.csv and final-lto-location-files.csv break down unique success/failure records by location.")
         lines.append("  System headers are separate; unknown sources are not automatically attributed to Tor.")
     lines.append("")
-    lines.append("All active GCC-PGO components must have their own opt-record archive; stats.py fails if an archive is missing or empty.")
+    lines.append("Unavailable optimizer records are not evidence of zero optimizations.")
     lines.append("")
     lines.append("Build diagnostics by module (counts from captured build logs):")
     for module in modules:
@@ -1092,6 +1094,25 @@ def resolve_gen_path(root, instance, gen_path):
     return root / f'{instance}-gen-build-logs.zip'
 
 
+def has_gcda_input(path: Path) -> bool:
+    return path.is_file() or (
+        path.is_dir() and any(p.is_file() for p in path.rglob('*.gcda'))
+    )
+
+
+def resolve_pgo_path(root: Path, instance: str, pgo_path: Path | None) -> Path:
+    if pgo_path is not None:
+        return pgo_path
+    directory = root / instance
+    if root.name.lower() == instance and not directory.is_dir():
+        directory = root
+    pgo = directory / 'pgo'
+    archive = directory / f'{instance}PGO.zip'
+    if has_gcda_input(pgo):
+        return pgo
+    return archive if archive.is_file() else pgo
+
+
 @contextmanager
 def open_gen_build_logs(gen):
     if gen.suffix.lower()=='.zip':
@@ -1116,12 +1137,7 @@ def open_gen_build_logs(gen):
         with ZipFile(io.BytesIO(next(iter(unique.values())))) as z: yield z
 
 
-def profile_analysis(root,result,instance,gen_path,pgo_path,expected,modules):
-    dest=result/'profiles'; dest.mkdir()
-    gen=resolve_gen_path(root, instance, gen_path)
-    pgo=pgo_path or (root/instance/'pgo' if (root/instance/'pgo').is_dir() else root/'pgo')
-    if not gen.is_file() or not pgo.exists():
-        raise ValueError(f'GCNO/GCDA inputs missing: {gen}, {pgo}. Supply --gen and --pgo, or --skip-profile-analysis.')
+def profile_analysis(result,gen,pgo,expected,modules):
     notes={}; data={}; rawnotes={}
     def read_notes_zip(z):
         for module in modules:
@@ -1135,8 +1151,13 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected,modules):
                         if key in notes: raise ValueError('Duplicate GCNO: '+key)
                         notes[key]=t.extractfile(m).read()
     with open_gen_build_logs(gen) as z:
-        read_notes_zip(z)
         gen_audit = read_build_audit(z, result, 'GEN')
+        basenames = {n.rsplit('/',1)[-1] for n in z.namelist()}
+        missing = [m+'-gcno.tar.gz' for m in modules if m+'-gcno.tar.gz' not in basenames]
+        if missing:
+            return gen_audit, 'skipped; missing GEN notes: ' + ', '.join(missing)
+        read_notes_zip(z)
+    dest=result/'profiles'; dest.mkdir()
     def add(name,b):
         normalized=name.replace('\\','/').replace('#','/')
         for module in modules:
@@ -1155,6 +1176,8 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected,modules):
         with tarfile.open(pgo,'r:*') as t:
             for m in t:
                 if m.isfile() and m.name.endswith('.gcda'): add(m.name,t.extractfile(m).read())
+    if not data:
+        raise ValueError(f'No GCDA files in {pgo}')
     for module,blob in rawnotes.items(): (dest/(module+'-gcno.tar.gz')).write_bytes(blob)
     with ZipFile(dest/'gcda.zip','w',ZIP_DEFLATED) as z:
         for key,b in sorted(data.items()): z.writestr(key+'.gcda',b)
@@ -1195,7 +1218,7 @@ def profile_analysis(root,result,instance,gen_path,pgo_path,expected,modules):
         if module_counts[k]!=expected.get(k): lines.append('WARNING: input count differs from TEST')
     (dest/'profile-validation.txt').write_text('\n'.join(lines)+'\n',encoding='utf-8')
     print('GCOV profile analysis:',dict(counts),flush=True)
-    return gen_audit
+    return gen_audit, 'completed'
 
 
 # Audit schemas are produced by the GEN/FINAL Dockerfiles. Keep evidence sources
@@ -1883,14 +1906,12 @@ def write_audit_statistics(result, gen, test):
 
 
 def find_default_input(root: Path, instance: str) -> Path:
-    for variant in ("test", "export"):
-        for directory in (root, root / instance):
-            candidate = directory / f"{instance}-{variant}-build-logs.zip"
-            if candidate.is_file():
-                return candidate
+    for directory in (root, root / instance):
+        candidate = directory / f"{instance}-test-build-logs.zip"
+        if candidate.is_file():
+            return candidate
     raise FileNotFoundError(
-        f"Missing: {instance}-test-build-logs.zip or {instance}-export-build-logs.zip "
-        f"in {root} or {root / instance}."
+        f"Missing: {instance}-test-build-logs.zip in {root} or {root / instance}."
     )
 
 
@@ -1950,17 +1971,19 @@ def make_statistics(
         missing_logs = [BUILD_LOGS[m] for m in modules if BUILD_LOGS[m] not in names]
         if missing_logs:
             raise ValueError("Missing build logs in TEST ZIP: " + ", ".join(missing_logs))
-        required_opt = [
-            item
-            for m in modules
-            for item in (f"{m}-opt-records.tar.gz", f"{m}-opt-record-summary.txt")
-        ]
-        missing_opt = [name for name in required_opt if name not in names]
-        if missing_opt:
-            raise ValueError(
-                "TEST lacks complete optimizer records for all PGO modules. Missing: "
-                + ", ".join(missing_opt)
-            )
+        opt_modules = []
+        optimizer_missing = []
+        for module in modules:
+            required = (f"{module}-opt-records.tar.gz", f"{module}-opt-record-summary.txt")
+            absent = [name for name in required if name not in names]
+            if absent:
+                optimizer_missing.append(f"{module}: missing " + ", ".join(absent))
+            elif optimizer_summary_count(archive, module) == 0:
+                optimizer_missing.append(f"{module}: optimizer summary reports zero files")
+            else:
+                opt_modules.append(module)
+        for issue in optimizer_missing:
+            print("WARNING: Optimizer analysis skipped: " + issue, flush=True)
 
     with tempfile.TemporaryDirectory(prefix=f"{instance}-test-stats-") as scratch_dir:
         scratch = Path(scratch_dir)
@@ -1970,10 +1993,23 @@ def make_statistics(
         raw = copy_raw_summaries(archive_path, result)
         profiles = write_profile_csv(result, raw.get("pgo-input-summary.txt", ""), modules)
         build_diag = write_build_diagnostics(archive_path, result, modules)
+        gen = resolve_gen_path(root, instance, gen_path)
+        pgo = resolve_pgo_path(root, instance, pgo_path)
+        missing = []
         if not skip_profile_analysis:
-            gen_audit = profile_analysis(root,result,instance,gen_path,pgo_path,profiles,modules)
+            if not gen.is_file():
+                if gen_path is not None:
+                    raise FileNotFoundError(f'Missing explicit GEN input: {gen}')
+                missing.append(f'GEN: {gen}')
+            if not has_gcda_input(pgo):
+                if pgo_path is not None:
+                    raise FileNotFoundError(f'Missing or empty explicit GCDA input: {pgo}')
+                missing.append(f'GCDA: {pgo} or {pgo.parent / (instance + "PGO.zip")}')
+        if not skip_profile_analysis and not missing:
+            print(f'GCOV inputs: GEN={gen}, GCDA={pgo}', flush=True)
+            gen_audit, profile_status = profile_analysis(result,gen,pgo,profiles,modules)
         else:
-            gen = resolve_gen_path(root, instance, gen_path)
+            profile_status = 'skipped by request' if skip_profile_analysis else 'skipped; missing ' + '; '.join(missing)
             if gen.is_file():
                 try:
                     with open_gen_build_logs(gen) as z:
@@ -1986,6 +2022,8 @@ def make_statistics(
                 gen_audit = {'phase': 'GEN', 'status': 'ABSENT', 'tables': {},
                              'issues': ['GEN input not available'],
                              'inventory': [('GEN', n, 'MISSING', '') for n in AUDIT_RAW]}
+        if profile_status.startswith('skipped'):
+            print('WARNING: GCOV profile analysis ' + profile_status, flush=True)
         with ZipFile(archive_path) as z:
             test_audit = read_build_audit(z, result, 'TEST')
         audit_status = write_audit_statistics(result, gen_audit, test_audit)
@@ -2002,10 +2040,10 @@ def make_statistics(
             missing_lto = [name for name in FINAL_LTO_ARTIFACTS if name not in names]
             print("WARNING: Final Tor LTO analysis skipped. Missing: " + ", ".join(missing_lto), flush=True)
 
-        opt_modules = list(modules)
-        workers = min(max(1, jobs), len(opt_modules))
+        workers = max(1, min(jobs, len(opt_modules)))
         print(
-            f"{instance.upper()} test: {len(modules)} GCC-PGO modules + "
+            f"{instance.upper()} test: {len(modules)} GCC-PGO modules, "
+            f"optimizer records for {len(opt_modules)}/{len(modules)} modules + "
             f"{'final Tor LTO' if final_lto_result else 'without final LTO diagnostics'}, "
             "no nopgo build.",
             flush=True,
@@ -2041,8 +2079,8 @@ def make_statistics(
                     print(f"[{time.monotonic()-started:6.1f} s] {module:9} done", flush=True)
 
         # Keep deterministic module order in every output.
-        optimizer_results = {module: optimizer_results[module] for module in modules}
-        write_optimizer_summaries(result, optimizer_results, final_lto_result, modules=modules)
+        optimizer_results = {module: optimizer_results[module] for module in opt_modules}
+        write_optimizer_summaries(result, optimizer_results, final_lto_result, modules=tuple(opt_modules))
         write_module_summary(result, profiles, optimizer_results, build_diag, modules=modules)
         write_summary(
             result, archive_path, instance, profiles, optimizer_results, build_diag, raw,
@@ -2050,6 +2088,10 @@ def make_statistics(
         )
 
         with (result / 'summary.txt').open('a', encoding='utf-8') as f:
+            f.write('\nGCOV profile analysis: ' + profile_status + '\n')
+            f.write(f'Optimizer records: {len(opt_modules)}/{len(modules)} modules analyzed\n')
+            for issue in optimizer_missing:
+                f.write('  WARNING: ' + issue + '\n')
             f.write('\nBuild audit: ' + audit_status + '\n')
             f.write('  audit/summary.txt - compiler/linker evidence and GEN/TEST comparison\n')
             f.write('  audit/gen/, audit/test/ - original audit artifacts, if available\n')
@@ -2087,15 +2129,16 @@ def make_statistics(
 
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--root", type=Path, default=Path.cwd(), help="working directory (default: current directory)")
-    cli.add_argument("--instance", choices=("alpha", "beta"), help="build variant; inferred from --input or available build logs when unambiguous")
-    cli.add_argument("--input", type=Path, help="build-log ZIP; default TEST then legacy EXPORT in --root or its variant subdirectory")
+    cli.add_argument("--root", type=Path, default=Path.cwd(), help="working directory (repository root when run from scripts/)")
+    cli.add_argument("variant", nargs="?", choices=("alpha", "beta"), help="build variant")
+    cli.add_argument("--instance", choices=("alpha", "beta"), help="alternative to the positional variant; inferred when unambiguous")
+    cli.add_argument("--input", type=Path, help="TEST build-log ZIP in --root or its variant subdirectory")
     cli.add_argument("--output", type=Path, help="output ZIP; default <root>/<instance>_pgo_statistics.zip")
     cli.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="parallel modules; max 8")
     cli.add_argument("--progress", type=int, default=100, help="progress every N opt-record files")
     cli.add_argument("--gen", type=Path, help="GEN build-log ZIP or Docker save TAR")
     cli.add_argument("--pgo", type=Path, help="Exact TEST GCDA input directory, ZIP or TAR")
-    cli.add_argument("--skip-profile-analysis", action="store_true", help="Legacy optimizer-only statistics")
+    cli.add_argument("--skip-profile-analysis", action="store_true", help="Skip GCNO/GCDA analysis")
     args = cli.parse_args()
 
     if sys.version_info < (3, 10):
@@ -2104,14 +2147,20 @@ def main() -> None:
         cli.error("--jobs and --progress must be positive integers.")
 
     root = args.root.expanduser().resolve()
+    if root.name.lower() == "scripts" and any(
+        (root.parent / f"Dockerfile.{v}.test").is_file() for v in ("alpha", "beta")
+    ):
+        root = root.parent
     archive_path = None
     if args.input:
         archive_path = args.input.expanduser()
         if not archive_path.is_absolute():
             archive_path = root / archive_path
 
+    if args.variant and args.instance and args.variant != args.instance:
+        cli.error("Conflicting positional variant and --instance.")
     try:
-        instance = resolve_instance(root, args.instance, archive_path)
+        instance = resolve_instance(root, args.instance or args.variant, archive_path)
     except ValueError as exc:
         cli.error(str(exc))
     if archive_path is None:

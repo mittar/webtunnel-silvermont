@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-19 | PGO / TOOLS / DOCS | fixed | Simplified stats.py paths and variant selection; made optional diagnostics non-fatal and removed the EXPORT fallback. |
 | 2026-12-19 | COMMON / PGO / DOCS | implemented | Documented validated source revisions and toolchain metadata for public PGO archives. |
 | 2026-12-19 | PGO / TOOLS / DOCS | fixed | Enabled stats.py analysis from the repository root and arbitrary workspaces. |
 | 2026-12-19 | COMMON / DOCS | implemented | Added optional /tmp tmpfs to Compose examples. |
