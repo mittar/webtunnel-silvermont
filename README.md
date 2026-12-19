@@ -10,7 +10,7 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 | Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.test` |
 | Stable | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.silvermont.stable` |
 
-Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Stable uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags.
+Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Stable is the recommended variant and uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
 
 ## Deployment
 
@@ -80,7 +80,7 @@ Keep original unsanitized profiles, image archives and generated logs private. P
 
 ## OCI image metadata
 
-All five Dockerfile variants define OCI image labels in the final runtime stage. These identify the project, build variant, dependency source references, pinned commits where available, CPU target, and PGO/LTO configuration. By default, version labels refer to the embedded build logs, and the license label refers to the bundled third-party license documentation. Project revision and creation date labels remain empty unless supplied at build time.
+All five Dockerfile variants define OCI image labels in the final runtime stage. These identify the project, build variant, dependency source references, pinned commits where available, CPU target, and PGO/LTO configuration. By default, version labels refer to the embedded build logs, and the license label refers to the bundled third-party license documentation. Project revision and creation date labels are initially empty unless supplied at build time; setlabels.ps1 fills in the original image creation date but does not infer the project revision.
 
 ```powershell
 docker image inspect mittarovo/webtunnel-bridge:silvermont --format '{{json .Config.Labels}}' | ConvertFrom-Json

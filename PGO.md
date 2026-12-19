@@ -115,7 +115,7 @@ Transfer the exported directory into `alpha/pgo/` or `beta/pgo/` in the reposito
 
 ## 5. Extract GEN GCNO notes
 
-With `PGO_GCOV_NOTES=1`, GEN exports component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd, plus `glibc-gcno.tar.gz` in current Alpha. Alpha records `build-glibc/` GCDA in the same persistent PGO directory; files may not be written until graceful process exit. The current scope produces 31 glibc GCDA/GCNO objects; the count may change with source revisions. Use the notes from the matching GEN build; mismatched GCNO and GCDA files are not valid analysis inputs.
+With `PGO_GCOV_NOTES=1`, GEN exports component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd, plus `glibc-gcno.tar.gz` in current Alpha. Alpha records `build-glibc/` GCDA in the same persistent PGO directory; files may not be written until graceful process exit. The glibc GCDA/GCNO count may change with source revisions. Use the notes from the matching GEN build; mismatched GCNO and GCDA files are not valid analysis inputs.
 
 ```powershell
 foreach ($channel in @('alpha', 'beta')) {
@@ -168,7 +168,14 @@ python3 mergepgo.py --target Alpha --ratio 1:1
 python3 mergepgo.py --target Beta --ratio 1:1
 ```
 
-The default workspace is `C:\Work` on Windows, `/volume1/docker` on Synology, and the current directory on other Linux systems when `/volume1/docker` does not exist. Use `--workdir` to override it.
+The default workspace is `C:\Work` on Windows, `/volume1/docker` on Synology, and the current directory on other Linux systems when `/volume1/docker` does not exist. Use `--workdir` to override it. For example, from the repository root on Windows:
+
+```powershell
+py -3 scripts/mergepgo.py --target Alpha --ratio 1:1 --workdir .
+py -3 scripts/mergepgo.py --target Beta --ratio 1:1 --workdir .
+```
+
+On Linux, use `python3` instead of `py -3`.
 
 The ratio is Alpha:Beta. Compatible Tor and library profiles are averaged per run, while unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged/Alpha` or `PGO-Merged/Beta`. Input profiles remain unchanged. Validate the output before using it in a build.
 

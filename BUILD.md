@@ -54,6 +54,7 @@ docker buildx build `
   --target runtime `
   --load `
   --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=1 `
   --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
   -t silvermont:stable `
@@ -65,12 +66,13 @@ docker buildx build `
 ```powershell
 docker image inspect silvermont:stable
 docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
+(git rev-parse HEAD) -ceq (docker image inspect silvermont:stable | ConvertFrom-Json).Config.Labels.'org.opencontainers.image.revision'
 ```
 
 ### 6. Export and review build diagnostics
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/silvermont-stable-build-logs.zip'
 ```
 
 Review the exported build logs for test results and PGO compatibility diagnostics.
@@ -146,7 +148,7 @@ In Alpha and Beta full PGO variants, it enables strict auto-variable initializat
 
 Test failures are recorded in the exported build logs and do not necessarily abort the build.
 The Stable OpenSSL API audit remains fatal on failure.
-Review the test summary before releasing an image.
+Review the test summary before releasing an image. With `TOR_DEBUG_SYMBOLS=0`, the `src/test/test_bt.sh` test may fail because `-rdynamic` is intentionally disabled. The original failure and the recognized backtrace limitation are retained in the logs; investigate any other failures.
 
 #### Test configuration examples
 
@@ -217,7 +219,7 @@ Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
 
 For the supplied public Stable archive, use `PGO_EXPECTED_PROFILE_COUNT=376`.
 
-The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching Alpha/Beta full-PGO GEN and profile-use logs with `stats.py` as described in [PGO.md](PGO.md). For Stable, inspect the raw audit in `beta-stable-build-logs.zip`; the full `stats.py` analysis requires optimizer archives for all active GCC-PGO components (eight for current Alpha, seven for Beta).
+The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching Alpha/Beta full-PGO GEN and profile-use logs with `stats.py` as described in [PGO.md](PGO.md). For Stable, inspect the raw audit in `silvermont-stable-build-logs.zip`; the full `stats.py` analysis requires optimizer archives for all active GCC-PGO components (eight for current Alpha, seven for Beta).
 
 The extended audit preserves ordered explicit ISA, optimization and linker options in `compiler-extra-flags.tsv` and observed zlib-ng CMake cache values in `zlib-config.tsv`. It records complete glibc commands recovered from interleaved `ar`/linker diagnostics, distinguishes test and support scopes, and excludes only identified detached-debug temporary objects from compiler-object coverage. Expected Tor stack-protector overrides are reported rather than removed. Link-time GCC startup objects and static archives, PIE alternatives, and the actual runtime GCC shared unwinder are tracked separately. Unobserved values are not assumed to be disabled. These changes do not alter compilation flags or diagnostic switches.
 
@@ -300,7 +302,7 @@ The runtime stage includes OCI labels and project-specific `io.github.mittar.*` 
 | `BUILD_WEBTUNNEL_VERSION` | Actual WebTunnel version |
 | `BUILD_GO_VERSION` | Actual Go version |
 
-Pass these with `--build-arg NAME=value` when the values are known. By default, version labels refer to the embedded build logs, and the license label refers to `/usr/share/licenses/tor-webtunnel/README.txt`. `BUILD_REVISION` and `BUILD_CREATED` remain empty if omitted. Source references are build configuration metadata, not proof of the exact resolved revision of a moving branch.
+Pass these with `--build-arg NAME=value` when the values are known. By default, version labels refer to the embedded build logs, and the license label refers to `/usr/share/licenses/tor-webtunnel/README.txt`. `BUILD_REVISION` and `BUILD_CREATED` are initially empty if omitted. The post-build metadata script fills in the original creation timestamp if needed, but does not infer the project revision. Source references are build configuration metadata, not proof of the exact resolved revision of a moving branch.
 
 For builds from a clean Git checkout, optionally record the
 project repository revision:
@@ -319,7 +321,7 @@ It preserves the original creation timestamp, removes obsolete metadata
 labels and verifies unchanged RootFS layers and runtime configuration
 before replacing the original tag. Supply the corresponding `BUILD_*_VERSION` arguments at build time to replace their default build-log references. The image ID may change because its configuration metadata changes.
 
-Run the following release workflows from the repository root. Stop the release workflow if the metadata update fails.
+Run the following release workflows from a clean Git checkout in the repository root. Stop the release workflow if the metadata update fails or the revision comparison returns `False`.
 
 Inspect the resulting image:
 
@@ -341,9 +343,10 @@ docker buildx build `
   --target runtime `
   --load `
   --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=1 `
+  --build-arg NO_MISMATCH=0 `
   --build-arg PGO_OPT_RECORD=0 `
   -t alpha:test `
   -f Dockerfile.alpha.test .
@@ -357,9 +360,10 @@ docker buildx build `
   --target runtime `
   --load `
   --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=1 `
+  --build-arg NO_MISMATCH=0 `
   --build-arg PGO_OPT_RECORD=0 `
   -t alpha:test `
   -f Dockerfile.alpha.test .
@@ -372,6 +376,7 @@ docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:test -c 'cp /bui
 .\scripts\setlabels.ps1 -Image alpha:test -LogZip alpha-test-build-logs.zip
 docker tag alpha:test mittarovo/webtunnel-bridge:alpha
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:alpha --version
+(git rev-parse HEAD) -ceq (docker image inspect mittarovo/webtunnel-bridge:alpha | ConvertFrom-Json).Config.Labels.'org.opencontainers.image.revision'
 docker save mittarovo/webtunnel-bridge:alpha -o alpha_test.tar
 docker run --rm --entrypoint sh alpha:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
@@ -388,9 +393,10 @@ docker buildx build `
   --target runtime `
   --load `
   --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=1 `
+  --build-arg NO_MISMATCH=0 `
   --build-arg PGO_OPT_RECORD=0 `
   -t beta:test `
   -f Dockerfile.beta.test .
@@ -404,9 +410,10 @@ docker buildx build `
   --target runtime `
   --load `
   --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=1 `
+  --build-arg NO_MISMATCH=0 `
   --build-arg PGO_OPT_RECORD=0 `
   -t beta:test `
   -f Dockerfile.beta.test .
@@ -419,6 +426,7 @@ docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:test -c 'cp /buil
 .\scripts\setlabels.ps1 -Image beta:test -LogZip beta-test-build-logs.zip
 docker tag beta:test mittarovo/webtunnel-bridge:beta
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:beta --version
+(git rev-parse HEAD) -ceq (docker image inspect mittarovo/webtunnel-bridge:beta | ConvertFrom-Json).Config.Labels.'org.opencontainers.image.revision'
 docker save mittarovo/webtunnel-bridge:beta -o beta_test.tar
 docker run --rm --entrypoint sh beta:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
@@ -435,6 +443,7 @@ docker buildx build `
   --target runtime `
   --load `
   --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg PGO_OPT_RECORD=0 `
@@ -451,6 +460,7 @@ docker buildx build `
   --target runtime `
   --load `
   --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
   --build-arg PGO_OPT_RECORD=0 `
@@ -462,11 +472,12 @@ docker buildx build `
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/beta-stable-build-logs.zip'
-.\scripts\setlabels.ps1 -Image silvermont:stable -LogZip beta-stable-build-logs.zip
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/silvermont-stable-build-logs.zip'
+.\scripts\setlabels.ps1 -Image silvermont:stable -LogZip silvermont-stable-build-logs.zip
 docker tag silvermont:stable mittarovo/webtunnel-bridge:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:silvermont --version
-docker save mittarovo/webtunnel-bridge:silvermont -o beta_stable.tar
+(git rev-parse HEAD) -ceq (docker image inspect mittarovo/webtunnel-bridge:silvermont | ConvertFrom-Json).Config.Labels.'org.opencontainers.image.revision'
+docker save mittarovo/webtunnel-bridge:silvermont -o silvermont_stable.tar
 docker run --rm --entrypoint sh silvermont:stable -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 

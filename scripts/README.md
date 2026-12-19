@@ -126,7 +126,7 @@ Run from the repository root after exporting the corresponding build-log ZIP:
 ```powershell
 .\scripts\setlabels.ps1 -Image alpha:test -LogZip alpha-test-build-logs.zip
 .\scripts\setlabels.ps1 -Image beta:test -LogZip beta-test-build-logs.zip
-.\scripts\setlabels.ps1 -Image silvermont:stable -LogZip beta-stable-build-logs.zip
+.\scripts\setlabels.ps1 -Image silvermont:stable -LogZip silvermont-stable-build-logs.zip
 ```
 
 The script reads `tor-tests.log`, `runtime-validation.log`, `tor-source.log`, `tcmalloc-build.log`, `webtunnel-source.log` and the variant-specific WebTunnel build log (`go-pgo-build.log`, `webtunnel-pgo-build.log` or `webtunnel-build.log`) from the supplied ZIP archive.
@@ -134,6 +134,7 @@ The script reads `tor-tests.log`, `runtime-validation.log`, `tor-source.log`, `t
 It updates the following labels:
 
 - `org.opencontainers.image.version`
+- `org.opencontainers.image.created`
 - `io.github.mittar.tor.version`
 - `io.github.mittar.tor.ref`
 - `io.github.mittar.tor.commit`
@@ -143,15 +144,18 @@ It updates the following labels:
 - `io.github.mittar.libevent.version`
 - `io.github.mittar.glibc.version`
 - `io.github.mittar.zlib.version`
+- `io.github.mittar.zlib-ng.version`
 - `io.github.mittar.xz.version`
 - `io.github.mittar.zstd.version`
 - `io.github.mittar.gperftools.version`
 - `io.github.mittar.webtunnel.version`
 - `io.github.mittar.go.version`
+- Resolved source commit labels (`io.github.mittar.*.commit`) for OpenSSL, Libevent, glibc, zlib-ng, XZ, Zstd, gperftools and WebTunnel.
+- `io.github.mittar.tor.memory.hardening` and `io.github.mittar.tor.locality` when applicable.
 
 Before updating the image, the script verifies source commit consistency, the Tor executable version and commit, and the SHA256 hash of the embedded build-log ZIP.
 
-The script performs a metadata-only build under a temporary image tag, verifies the updated labels and unchanged RootFS layers, and only then replaces the specified local image tag. Temporary tags are cleaned up. The image ID may change. Other labels are inherited from the original image.
+The script performs a metadata-only build under a temporary image tag, verifies the updated labels and unchanged RootFS layers, and only then replaces the specified local image tag. Temporary tags are cleaned up. The image ID may change. Other labels are inherited from the original image, except obsolete metadata labels removed by the script. The original image creation timestamp is preserved; `org.opencontainers.image.revision` is not inferred or changed.
 
 Run the script before release tagging and TAR export. Do not continue the release workflow if verification fails. The script does not publish images to Docker Hub.
 
