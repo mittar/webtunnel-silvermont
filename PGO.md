@@ -230,13 +230,13 @@ Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
 # Run from the repository root; select the matching variant:
 py -3 scripts/stats.py alpha
 py -3 scripts/stats.py beta
-# Explicit --input selects the requested archive and can infer the variant:
-py -3 scripts/stats.py --input beta-test-build-logs.zip
+# Explicit TEST and GEN ZIPs; the variant is inferred from their names:
+py -3 scripts/stats.py --test beta/beta-test-build-logs.zip --gen beta/beta-gen-build-logs.zip
 # From scripts/:
 py -3 stats.py beta
 ```
 
-Without `--input`, `stats.py` selects `alpha-test-build-logs.zip` or `beta-test-build-logs.zip` in the working directory or matching variant subdirectory. Explicit `--input` always overrides this selection. If both variants are available, specify `alpha`, `beta`, `--instance` or `--input`. Missing automatic GEN/GCDA inputs or GEN notes skip GCOV analysis with a warning in the console and summary. Production TEST logs without optimizer records remain usable; unavailable diagnostics are reported separately. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
+Without `--test`, `stats.py` selects `alpha-test-build-logs.zip` or `beta-test-build-logs.zip` in the working directory or matching variant subdirectory. If both variants are available, specify `alpha`, `beta`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. Do not combine an explicit variant with `--test`. Conflicting variant names in explicit inputs are rejected. Multiple matching TEST or GEN ZIPs require explicit `--test` or `--gen`, respectively. TEST and GEN inputs must be ZIP files; `--pgo` accepts a directory or ZIP. Missing automatic GEN/GCDA inputs or GEN notes skip GCOV analysis with a warning in the console and summary. Production TEST logs without optimizer records remain usable; unavailable diagnostics are reported separately. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
 
 Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
 

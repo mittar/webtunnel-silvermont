@@ -4,11 +4,14 @@ r"""Create PGO statistics for one test build (ALPHA or BETA), no nopgo compariso
 Run from the repository root, scripts/ or another build-log directory.
     py -3 scripts/stats.py --instance alpha  # repository root
     py -3 stats.py --instance beta          # scripts/
-    # --root selects another working directory; --input selects a specific ZIP.
+    # --root selects another working directory; --test selects a specific ZIP.
 
 Default input (root and matching variant subdirectory, per instance):
     alpha-test-build-logs.zip or beta-test-build-logs.zip
-An explicit --input always overrides this selection.
+Select the variant or use --test, not both. The variant can also be inferred
+from --gen. Explicit TEST and GEN variant names must agree.
+Multiple TEST inputs require --test; multiple GEN inputs require --gen.
+TEST and GEN inputs are ZIP files; GCDA inputs are directories or ZIP files.
 
 Output:
     alpha_pgo_statistics.zip or beta_pgo_statistics.zip
@@ -43,7 +46,6 @@ import struct
 import hashlib
 import io
 from collections import Counter
-from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import csv
 import gzip
@@ -1086,16 +1088,19 @@ def profile_key(name,module,notes=False):
 def resolve_gen_path(root, instance, gen_path):
     if gen_path is not None:
         return gen_path
-    for name in (f'{instance}-gen-build-logs.zip', f'{instance}_gen.tar'):
-        for directory in (root, root / instance):
-            candidate = directory / name
-            if candidate.is_file():
-                return candidate
-    return root / f'{instance}-gen-build-logs.zip'
+    name = f'{instance}-gen-build-logs.zip'
+    candidates = [
+        directory / name
+        for directory in (root, root / instance)
+        if (directory / name).is_file()
+    ]
+    if len(candidates) > 1:
+        raise ValueError('Multiple GEN inputs found: ' + ', '.join(map(str, candidates)) + '. Specify --gen.')
+    return candidates[0] if candidates else root / f'{instance}-gen-build-logs.zip'
 
 
 def has_gcda_input(path: Path) -> bool:
-    return path.is_file() or (
+    return (path.is_file() and path.suffix.lower() == '.zip') or (
         path.is_dir() and any(p.is_file() for p in path.rglob('*.gcda'))
     )
 
@@ -1113,30 +1118,6 @@ def resolve_pgo_path(root: Path, instance: str, pgo_path: Path | None) -> Path:
     return archive if archive.is_file() else pgo
 
 
-@contextmanager
-def open_gen_build_logs(gen):
-    if gen.suffix.lower()=='.zip':
-        with ZipFile(gen) as z: yield z
-    else:
-        # Docker save TAR: locate the embedded GEN build-log ZIP, not arbitrary layer files.
-        found=[]
-        with tarfile.open(gen,'r:*') as outer:
-            for m in outer:
-                if not m.isfile(): continue
-                if m.name.endswith('build-logs.zip'):
-                    found.append(outer.extractfile(m).read()); continue
-                if not (m.name.endswith('/layer.tar') or m.name.startswith('blobs/sha256/')): continue
-                try:
-                    with tarfile.open(fileobj=outer.extractfile(m),mode='r|*') as layer:
-                        for item in layer:
-                            if item.isfile() and item.name.lstrip('./').startswith('build-logs/') and item.name.endswith('build-logs.zip'):
-                                found.append(layer.extractfile(item).read())
-                except tarfile.ReadError: continue
-        unique={hashlib.sha256(b).digest():b for b in found}
-        if len(unique)!=1: raise ValueError('GEN TAR has no unique build-logs ZIP; export GEN build logs separately')
-        with ZipFile(io.BytesIO(next(iter(unique.values())))) as z: yield z
-
-
 def profile_analysis(result,gen,pgo,expected,modules):
     notes={}; data={}; rawnotes={}
     def read_notes_zip(z):
@@ -1150,7 +1131,7 @@ def profile_analysis(result,gen,pgo,expected,modules):
                         key=profile_key(m.name,module,True)
                         if key in notes: raise ValueError('Duplicate GCNO: '+key)
                         notes[key]=t.extractfile(m).read()
-    with open_gen_build_logs(gen) as z:
+    with ZipFile(gen) as z:
         gen_audit = read_build_audit(z, result, 'GEN')
         basenames = {n.rsplit('/',1)[-1] for n in z.namelist()}
         missing = [m+'-gcno.tar.gz' for m in modules if m+'-gcno.tar.gz' not in basenames]
@@ -1173,9 +1154,7 @@ def profile_analysis(result,gen,pgo,expected,modules):
             for n in z.namelist():
                 if n.endswith('.gcda'): add(n,z.read(n))
     else:
-        with tarfile.open(pgo,'r:*') as t:
-            for m in t:
-                if m.isfile() and m.name.endswith('.gcda'): add(m.name,t.extractfile(m).read())
+        raise ValueError(f'GCDA input must be a directory or ZIP: {pgo}')
     if not data:
         raise ValueError(f'No GCDA files in {pgo}')
     for module,blob in rawnotes.items(): (dest/(module+'-gcno.tar.gz')).write_bytes(blob)
@@ -1906,25 +1885,40 @@ def write_audit_statistics(result, gen, test):
 
 
 def find_default_input(root: Path, instance: str) -> Path:
-    for directory in (root, root / instance):
-        candidate = directory / f"{instance}-test-build-logs.zip"
-        if candidate.is_file():
-            return candidate
+    candidates = [
+        directory / f"{instance}-test-build-logs.zip"
+        for directory in (root, root / instance)
+        if (directory / f"{instance}-test-build-logs.zip").is_file()
+    ]
+    if len(candidates) > 1:
+        raise ValueError('Multiple TEST inputs found: ' + ', '.join(map(str, candidates)) + '. Specify --test.')
+    if candidates:
+        return candidates[0]
     raise FileNotFoundError(
         f"Missing: {instance}-test-build-logs.zip in {root} or {root / instance}."
     )
 
 
-def resolve_instance(root: Path, instance: str | None, archive_path: Path | None) -> str:
-    if instance is not None:
-        return instance
-    if archive_path is not None:
-        match = re.match(r"^(alpha|beta)(?:[-_.]|$)", archive_path.name, re.IGNORECASE)
-        if match:
-            return match.group(1).lower()
-        if archive_path.parent.name.lower() in ("alpha", "beta"):
-            return archive_path.parent.name.lower()
-    else:
+def input_variant(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    match = re.match(r"^(alpha|beta)(?:[-_.]|$)", path.name, re.IGNORECASE)
+    name_variant = match.group(1).lower() if match else None
+    parent = path.parent.name.lower()
+    parent_variant = parent if parent in ("alpha", "beta") else None
+    if name_variant and parent_variant and name_variant != parent_variant:
+        raise ValueError(f"Conflicting variant in input filename and directory: {path}")
+    return name_variant or parent_variant
+
+
+def resolve_instance(root: Path, instance: str | None, archive_path: Path | None,
+                     gen_path: Path | None = None) -> str:
+    variants = {v for v in (instance, input_variant(archive_path), input_variant(gen_path)) if v is not None}
+    if len(variants) > 1:
+        raise ValueError("Conflicting Alpha/Beta variants in instance, TEST or GEN input.")
+    if variants:
+        return variants.pop()
+    if archive_path is None:
         available = []
         for candidate in ("alpha", "beta"):
             try:
@@ -1935,10 +1929,10 @@ def resolve_instance(root: Path, instance: str | None, archive_path: Path | None
         if len(available) == 1:
             return available[0]
         if len(available) > 1:
-            raise ValueError("Both Alpha and Beta build logs found; specify --instance alpha|beta or --input.")
+            raise ValueError("Both Alpha and Beta build logs found; specify alpha, beta, --test or --gen with a named variant.")
     if root.name.lower() in ("alpha", "beta"):
         return root.name.lower()
-    raise ValueError("Cannot determine build variant; specify --instance alpha|beta or a named --input ZIP.")
+    raise ValueError("Cannot determine build variant; specify alpha or beta, or a named --test or --gen ZIP.")
 
 
 def make_statistics(
@@ -2012,7 +2006,7 @@ def make_statistics(
             profile_status = 'skipped by request' if skip_profile_analysis else 'skipped; missing ' + '; '.join(missing)
             if gen.is_file():
                 try:
-                    with open_gen_build_logs(gen) as z:
+                    with ZipFile(gen) as z:
                         gen_audit = read_build_audit(z, result, 'GEN')
                 except (OSError, ValueError, tarfile.TarError, BadZipFile) as exc:
                     gen_audit = {'phase': 'GEN', 'status': 'UNREADABLE', 'tables': {},
@@ -2132,12 +2126,12 @@ def main() -> None:
     cli.add_argument("--root", type=Path, default=Path.cwd(), help="working directory (repository root when run from scripts/)")
     cli.add_argument("variant", nargs="?", choices=("alpha", "beta"), help="build variant")
     cli.add_argument("--instance", choices=("alpha", "beta"), help="alternative to the positional variant; inferred when unambiguous")
-    cli.add_argument("--input", type=Path, help="TEST build-log ZIP in --root or its variant subdirectory")
+    cli.add_argument("--test", type=Path, help="Explicit TEST build-log ZIP; do not combine with a variant or --instance")
     cli.add_argument("--output", type=Path, help="output ZIP; default <root>/<instance>_pgo_statistics.zip")
     cli.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="parallel modules; max 8")
     cli.add_argument("--progress", type=int, default=100, help="progress every N opt-record files")
-    cli.add_argument("--gen", type=Path, help="GEN build-log ZIP or Docker save TAR")
-    cli.add_argument("--pgo", type=Path, help="Exact TEST GCDA input directory, ZIP or TAR")
+    cli.add_argument("--gen", type=Path, help="GEN build-log ZIP")
+    cli.add_argument("--pgo", type=Path, help="Exact TEST GCDA input directory or ZIP")
     cli.add_argument("--skip-profile-analysis", action="store_true", help="Skip GCNO/GCDA analysis")
     args = cli.parse_args()
 
@@ -2152,15 +2146,23 @@ def main() -> None:
     ):
         root = root.parent
     archive_path = None
-    if args.input:
-        archive_path = args.input.expanduser()
+    if args.test:
+        archive_path = args.test.expanduser()
         if not archive_path.is_absolute():
             archive_path = root / archive_path
 
+    if args.test is not None and (args.variant is not None or args.instance is not None):
+        cli.error("--test cannot be combined with a positional variant or --instance.")
     if args.variant and args.instance and args.variant != args.instance:
         cli.error("Conflicting positional variant and --instance.")
+    for option, path in (("--test", args.test), ("--gen", args.gen)):
+        if path is not None and path.suffix.lower() != ".zip":
+            cli.error(f"{option} requires a build-log ZIP.")
+    if args.pgo is not None and (root / args.pgo).is_file() and args.pgo.suffix.lower() != ".zip":
+        cli.error("--pgo requires a directory or ZIP.")
+    gen_path = (root / args.gen.expanduser()) if args.gen else None
     try:
-        instance = resolve_instance(root, args.instance or args.variant, archive_path)
+        instance = resolve_instance(root, args.instance or args.variant, archive_path, gen_path)
     except ValueError as exc:
         cli.error(str(exc))
     if archive_path is None:
@@ -2176,13 +2178,15 @@ def main() -> None:
 
     make_statistics(
         root, archive_path, output_path, instance, min(args.jobs, 8), args.progress,
-        gen_path=(root / args.gen) if args.gen else None, pgo_path=(root / args.pgo) if args.pgo else None, skip_profile_analysis=args.skip_profile_analysis,
+        gen_path=gen_path, pgo_path=(root / args.pgo) if args.pgo else None, skip_profile_analysis=args.skip_profile_analysis,
     )
 
 
 if __name__ == "__main__":
     from multiprocessing import freeze_support
 
+    # Spawned workers must reload the script from its original absolute path.
+    __file__ = str(Path(__file__).resolve(strict=True))
     freeze_support()
     try:
         main()
