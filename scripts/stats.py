@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 r"""Create PGO statistics for one test build (ALPHA or BETA), no nopgo comparison.
 
-Run from C:\Work\Alpha or C:\Work\Beta:
-    py .\stats.py
-    # Optional: py .\stats.py --require-lto
+Run from the repository root or another build-log directory.
+    py -3 scripts/stats.py --instance alpha  # repository root
+    # --root selects another working directory; --input selects a specific ZIP.
 
-Default input (first existing file, per instance):
+Default input (root and matching variant subdirectory, per instance):
     alpha-test-build-logs.zip, then alpha-export-build-logs.zip
     beta-test-build-logs.zip, then beta-export-build-logs.zip
 An explicit --input always overrides this selection.
@@ -1082,10 +1082,14 @@ def profile_key(name,module,notes=False):
 
 
 def resolve_gen_path(root, instance, gen_path):
-    gen = gen_path or root / f'{instance}-gen-build-logs.zip'
-    if not gen.is_file() and gen_path is None:
-        gen = root / f'{instance}_gen.tar'
-    return gen
+    if gen_path is not None:
+        return gen_path
+    for name in (f'{instance}-gen-build-logs.zip', f'{instance}_gen.tar'):
+        for directory in (root, root / instance):
+            candidate = directory / name
+            if candidate.is_file():
+                return candidate
+    return root / f'{instance}-gen-build-logs.zip'
 
 
 @contextmanager
@@ -1115,7 +1119,7 @@ def open_gen_build_logs(gen):
 def profile_analysis(root,result,instance,gen_path,pgo_path,expected,modules):
     dest=result/'profiles'; dest.mkdir()
     gen=resolve_gen_path(root, instance, gen_path)
-    pgo=pgo_path or root/'pgo'
+    pgo=pgo_path or (root/instance/'pgo' if (root/instance/'pgo').is_dir() else root/'pgo')
     if not gen.is_file() or not pgo.exists():
         raise ValueError(f'GCNO/GCDA inputs missing: {gen}, {pgo}. Supply --gen and --pgo, or --skip-profile-analysis.')
     notes={}; data={}; rawnotes={}
@@ -1880,10 +1884,40 @@ def write_audit_statistics(result, gen, test):
 
 def find_default_input(root: Path, instance: str) -> Path:
     for variant in ("test", "export"):
-        candidate = root / f"{instance}-{variant}-build-logs.zip"
-        if candidate.is_file():
-            return candidate
-    raise FileNotFoundError(f"Missing: {instance}-test-build-logs.zip or {instance}-export-build-logs.zip in {root}.")
+        for directory in (root, root / instance):
+            candidate = directory / f"{instance}-{variant}-build-logs.zip"
+            if candidate.is_file():
+                return candidate
+    raise FileNotFoundError(
+        f"Missing: {instance}-test-build-logs.zip or {instance}-export-build-logs.zip "
+        f"in {root} or {root / instance}."
+    )
+
+
+def resolve_instance(root: Path, instance: str | None, archive_path: Path | None) -> str:
+    if instance is not None:
+        return instance
+    if archive_path is not None:
+        match = re.match(r"^(alpha|beta)(?:[-_.]|$)", archive_path.name, re.IGNORECASE)
+        if match:
+            return match.group(1).lower()
+        if archive_path.parent.name.lower() in ("alpha", "beta"):
+            return archive_path.parent.name.lower()
+    else:
+        available = []
+        for candidate in ("alpha", "beta"):
+            try:
+                find_default_input(root, candidate)
+            except FileNotFoundError:
+                continue
+            available.append(candidate)
+        if len(available) == 1:
+            return available[0]
+        if len(available) > 1:
+            raise ValueError("Both Alpha and Beta build logs found; specify --instance alpha|beta or --input.")
+    if root.name.lower() in ("alpha", "beta"):
+        return root.name.lower()
+    raise ValueError("Cannot determine build variant; specify --instance alpha|beta or a named --input ZIP.")
 
 
 def make_statistics(
@@ -1893,7 +1927,6 @@ def make_statistics(
     instance: str,
     jobs: int,
     interval: int,
-    require_lto: bool = False,
     gen_path: Path | None = None, pgo_path: Path | None = None, skip_profile_analysis: bool = False,
 ) -> None:
     started = time.monotonic()
@@ -1927,16 +1960,6 @@ def make_statistics(
             raise ValueError(
                 "TEST lacks complete optimizer records for all PGO modules. Missing: "
                 + ", ".join(missing_opt)
-            )
-        lto_present = [name for name in FINAL_LTO_ARTIFACTS if name in names]
-        if lto_present and len(lto_present) != len(FINAL_LTO_ARTIFACTS):
-            missing_lto = [name for name in FINAL_LTO_ARTIFACTS if name not in names]
-            raise ValueError("Final Tor LTO diagnostics are incomplete. Missing: " + ", ".join(missing_lto))
-        if require_lto and len(lto_present) != len(FINAL_LTO_ARTIFACTS):
-            raise ValueError(
-                "Input build ZIP lacks complete final Tor LTO diagnostics. "
-                "Use a Dockerfile with PGO_OPT_RECORD=1. Missing: "
-                + ", ".join(name for name in FINAL_LTO_ARTIFACTS if name not in names)
             )
 
     with tempfile.TemporaryDirectory(prefix=f"{instance}-test-stats-") as scratch_dir:
@@ -1976,13 +1999,14 @@ def make_statistics(
             final_lto_result = process_final_lto_optimizer_records(archive_path, result)
             ipa_result = process_final_lto_ipa_dumps(archive_path, result)
         else:
-            print("NOTE: input has no final Tor LTO dumps; processing legacy ZIP format.", flush=True)
+            missing_lto = [name for name in FINAL_LTO_ARTIFACTS if name not in names]
+            print("WARNING: Final Tor LTO analysis skipped. Missing: " + ", ".join(missing_lto), flush=True)
 
         opt_modules = list(modules)
         workers = min(max(1, jobs), len(opt_modules))
         print(
             f"{instance.upper()} test: {len(modules)} GCC-PGO modules + "
-            f"{'final Tor LTO' if final_lto_result else 'legacy without final LTO'}, "
+            f"{'final Tor LTO' if final_lto_result else 'without final LTO diagnostics'}, "
             "no nopgo build.",
             flush=True,
         )
@@ -2063,16 +2087,12 @@ def make_statistics(
 
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--root", type=Path, default=Path.cwd(), help=r"working directory, typically C:\Work\Alpha or C:\Work\Beta")
-    cli.add_argument("--instance", choices=("alpha", "beta"), help="defaults to the Alpha/Beta directory name")
-    cli.add_argument("--input", type=Path, help="build-log ZIP; default <instance>-test-build-logs.zip if present, otherwise <instance>-export-build-logs.zip (relative to --root unless absolute)")
+    cli.add_argument("--root", type=Path, default=Path.cwd(), help="working directory (default: current directory)")
+    cli.add_argument("--instance", choices=("alpha", "beta"), help="build variant; inferred from --input or available build logs when unambiguous")
+    cli.add_argument("--input", type=Path, help="build-log ZIP; default TEST then legacy EXPORT in --root or its variant subdirectory")
     cli.add_argument("--output", type=Path, help="output ZIP; default <root>/<instance>_pgo_statistics.zip")
     cli.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="parallel modules; max 8")
     cli.add_argument("--progress", type=int, default=100, help="progress every N opt-record files")
-    cli.add_argument(
-        "--require-lto", action="store_true",
-        help="require all four final Tor LTO archives/summaries (recommended for new Dockerfiles)",
-    )
     cli.add_argument("--gen", type=Path, help="GEN build-log ZIP or Docker save TAR")
     cli.add_argument("--pgo", type=Path, help="Exact TEST GCDA input directory, ZIP or TAR")
     cli.add_argument("--skip-profile-analysis", action="store_true", help="Legacy optimizer-only statistics")
@@ -2084,15 +2104,17 @@ def main() -> None:
         cli.error("--jobs and --progress must be positive integers.")
 
     root = args.root.expanduser().resolve()
-    instance = args.instance or root.name.lower()
-    if instance not in ("alpha", "beta"):
-        cli.error(r"Run from C:\Work\Alpha or C:\Work\Beta, or specify --instance alpha|beta.")
-
+    archive_path = None
     if args.input:
         archive_path = args.input.expanduser()
         if not archive_path.is_absolute():
             archive_path = root / archive_path
-    else:
+
+    try:
+        instance = resolve_instance(root, args.instance, archive_path)
+    except ValueError as exc:
+        cli.error(str(exc))
+    if archive_path is None:
         archive_path = find_default_input(root, instance)
 
     if args.output:
@@ -2105,7 +2127,6 @@ def main() -> None:
 
     make_statistics(
         root, archive_path, output_path, instance, min(args.jobs, 8), args.progress,
-        require_lto=args.require_lto,
         gen_path=(root / args.gen) if args.gen else None, pgo_path=(root / args.pgo) if args.pgo else None, skip_profile_analysis=args.skip_profile_analysis,
     )
 
