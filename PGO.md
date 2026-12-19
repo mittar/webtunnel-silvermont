@@ -258,6 +258,8 @@ The resulting `silvermont/pgo/build-tor/` directory is the input expected by the
 
 Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The Stable archive supplies Tor profiles only. Alpha and Beta sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
 
+Validated source revisions and toolchain metadata are documented alongside each archive: [Alpha](alpha/README.md), [Beta](beta/README.md) and [Stable](silvermont/README.md).
+
 ### Creating sanitized profile archives
 
 Use [sanitizepgo.py](scripts/sanitizepgo.py) to create a sanitized copy of a ZIP archive containing GCC 16.2 GCDA and/or symbolized Go pprof profiles:

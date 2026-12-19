@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-19 | COMMON / PGO / DOCS | implemented | Documented validated source revisions and toolchain metadata for public PGO archives. |
 | 2026-12-19 | PGO / TOOLS / DOCS | fixed | Enabled stats.py analysis from the repository root and arbitrary workspaces. |
 | 2026-12-19 | COMMON / DOCS | implemented | Added optional /tmp tmpfs to Compose examples. |
 | 2026-12-19 | COMMON / DOCS | implemented | Aligned release build examples, metadata documentation and PGO workflow instructions. |
