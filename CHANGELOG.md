@@ -2,7 +2,7 @@
 
 History of custom, performance-optimized WebTunnel/Tor Docker images targeting Intel Silvermont.
 
-**Last updated:** 2026-12-18. Dates reflect development and validation, not necessarily Docker Hub releases.
+**Last updated:** 2026-12-19. Dates reflect development and validation, not necessarily Docker Hub releases.
 
 ## Docker images and release channels
 
@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-19 | ALPHA / BETA | verified | Published both images with updated upstream commits. Digests: Alpha `f775e2f9ded9`, Beta `09cf64fc0c6f`. |
 | 2026-12-19 | PGO / TOOLS / DOCS | fixed | Unified workspace selection in stats.py, mergepgo.py and normpgo.py; removed automatic Synology volume detection. |
 | 2026-12-19 | PGO / TOOLS / DOCS | fixed | Default mergepgo.py workspace to the repository root regardless of the current directory. |
 | 2026-12-19 | PGO / TOOLS / DOCS | fixed | Separated TEST and GEN ZIP inputs, rejected ambiguous or conflicting variants, removed TAR input support and fixed the worker script path in stats.py. |
