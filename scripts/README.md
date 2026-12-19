@@ -2,27 +2,27 @@
 
 Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Keep original collected profiles, backups and diagnostic archives private. Use sanitized profile archives for public distribution.
 
+All Python command examples use `python`. On Windows, use `py -3` if needed; on Linux / Synology, use `python3` if `python` is unavailable or does not refer to Python 3.
+
 ## mergepgo.py
 
 Requires Python 3.7+, Docker with Linux containers, and network access to Debian repositories. Uses `debian:sid-slim`, GCC 16.2 and Python 3 inside the container. No external Python packages are required.
 
-Windows (from `scripts/`):
-
-```powershell
-py mergepgo.py --target alpha --ratio 1:1
-py mergepgo.py --target beta --ratio 1:1
-py mergepgo.py --target alpha --ratio 1:1 --workdir ..
-```
-
-Linux / Synology (from `scripts/`):
+From `scripts/`:
 
 ```sh
-python3 mergepgo.py --target alpha --ratio 1:1
-python3 mergepgo.py --target beta --ratio 1:1
-python3 mergepgo.py --target alpha --ratio 1:1 --workdir /volume1/docker
+python mergepgo.py --target alpha --ratio 1:1
+python mergepgo.py --target beta --ratio 1:1
+python mergepgo.py --target alpha --ratio 1:1 --workdir ..
 ```
 
-The default workspace is the current working directory, or its parent when the directory is named `scripts` (case-insensitive). No Git metadata or Dockerfiles are required. From the workspace root, run `py scripts/mergepgo.py` on Windows or `python3 scripts/mergepgo.py` on Linux with the same arguments when the script is in `scripts/`. Use `--workdir` to override the workspace; relative paths resolve against the current directory. The `--target` value is case-insensitive. Legacy `Alpha/pgo` and `Beta/pgo` input directories remain supported.
+Example with an explicit Synology workspace:
+
+```sh
+python mergepgo.py --target alpha --ratio 1:1 --workdir /volume1/docker
+```
+
+The default workspace is the current working directory, or its parent when the directory is named `scripts` (case-insensitive). No Git metadata or Dockerfiles are required. From the workspace root, run `python scripts/mergepgo.py` with the same arguments when the script is in `scripts/`. Use `--workdir` to override the workspace; relative paths resolve against the current directory. The `--target` value is case-insensitive. Legacy `Alpha/pgo` and `Beta/pgo` input directories remain supported.
 
 The ratio is always alpha:beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`.
 
@@ -37,8 +37,8 @@ Use original collected profiles rather than previously normalized or merged prof
 Supports Linux, including Synology DSM. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Stop the GEN container before normalizing its profiles. Select `--instance alpha|beta|silvermont` or `--targetdir`; exactly one is required. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). From `scripts/`:
 
 ```sh
-python3 normpgo.py --instance alpha --test
-python3 normpgo.py --instance alpha
+python normpgo.py --instance alpha --test
+python normpgo.py --instance alpha
 ```
 
 The first command is a dry run. The second modifies local GCDA files, normalizes counts to one run without merging, and creates a backup beside the script. Supports GCC 16.2 GCDA only. Recovery of wrapped `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)).
@@ -46,8 +46,8 @@ The first command is a dry run. The second modifies local GCDA files, normalizes
 To normalize profiles in a different directory, including a Docker volume, specify the PGO directory directly. The directory must contain at least one GCDA file within a `build-*` module directory. Relative paths resolve against the current directory; absolute paths are supported.
 
 ```sh
-python3 normpgo.py --targetdir /mnt/pgo --test
-python3 normpgo.py --targetdir /mnt/pgo
+python normpgo.py --targetdir /mnt/pgo --test
+python normpgo.py --targetdir /mnt/pgo
 ```
 
 Backups remain beside the script. No automatic Docker volume discovery is performed.
@@ -57,12 +57,12 @@ All existing `build-*` module directories are scanned recursively for GCDA files
 To normalize local profile copies from the workspace root with scripts in `scripts/`:
 
 ```sh
-python3 scripts/normpgo.py --instance alpha --test
-python3 scripts/normpgo.py --instance alpha
-python3 scripts/normpgo.py --instance beta --test
-python3 scripts/normpgo.py --instance beta
-python3 scripts/normpgo.py --instance silvermont --test
-python3 scripts/normpgo.py --instance silvermont
+python scripts/normpgo.py --instance alpha --test
+python scripts/normpgo.py --instance alpha
+python scripts/normpgo.py --instance beta --test
+python scripts/normpgo.py --instance beta
+python scripts/normpgo.py --instance silvermont --test
+python scripts/normpgo.py --instance silvermont
 ```
 
 ## stats.py
@@ -75,11 +75,11 @@ TEST and GEN build-log ZIPs are searched in the working directory and its matchi
 
 ```powershell
 # From the repository root:
-py -3 scripts/stats.py alpha
-py -3 scripts/stats.py beta
-py -3 scripts/stats.py --test alpha/alpha-test-build-logs.zip --gen alpha/alpha-gen-build-logs.zip
+python scripts/stats.py alpha
+python scripts/stats.py beta
+python scripts/stats.py --test alpha/alpha-test-build-logs.zip --gen alpha/alpha-gen-build-logs.zip
 # From scripts/:
-py -3 stats.py beta
+python stats.py beta
 ```
 
 Use `--test`, `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against the effective working directory (`--root`, or the default workspace). The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics and available GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
@@ -91,8 +91,8 @@ The audit is diagnostic, not a proof of complete compiler coverage or flag equiv
 Requires Python 3.7+ and uses only the Python standard library. Supports little-endian GCC 16.2 GCDA and symbolized Go pprof profiles stored in ZIP archives.
 
 ```powershell
-py -3 sanitizepgo.py build-tor.zip build-tor-public.zip
-py -3 sanitizepgo.py pgo.zip pgo-public.zip
+python sanitizepgo.py build-tor.zip build-tor-public.zip
+python sanitizepgo.py pgo.zip pgo-public.zip
 ```
 
 Profiles are processed regardless of their location in the archive. Any combination of GCDA and pprof files is supported; at least one profile is required.
@@ -110,7 +110,7 @@ Other value profiles and first-execution ordering are cleared by default. Obsole
 To retain function first-execution ordering, use:
 
 ```powershell
-py -3 sanitizepgo.py pgo.zip pgo-public.zip --keep-time
+python sanitizepgo.py pgo.zip pgo-public.zip --keep-time
 ```
 
 For Go pprof, the script removes sample labels, mapping build IDs, profile timestamps, duration, comments and documentation URLs. Unreferenced strings are cleared without renumbering string indices. Sample values, stacks, functions, locations, remaining mapping data and referenced strings are preserved. Sanitized pprof output is gzip-compressed with a zero timestamp.
