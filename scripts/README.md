@@ -6,15 +6,15 @@ Optional tools for the WebTunnel Silvermont build workflow. Use profiles from th
 
 Requires Python 3.7+, Docker with Linux containers, and network access to Debian repositories. Uses `debian:sid-slim`, GCC 16.2 and Python 3 inside the container. No external Python packages are required.
 
-Windows:
+Windows (from `scripts/`):
 
 ```powershell
 py mergepgo.py --target Alpha --ratio 1:1
 py mergepgo.py --target Beta --ratio 1:1
-py mergepgo.py --target Alpha --ratio 1:1 --workdir 'C:\Work'
+py mergepgo.py --target Alpha --ratio 1:1 --workdir ..
 ```
 
-Linux / Synology:
+Linux / Synology (from `scripts/`):
 
 ```sh
 python3 mergepgo.py --target Alpha --ratio 1:1
@@ -22,7 +22,7 @@ python3 mergepgo.py --target Beta --ratio 1:1
 python3 mergepgo.py --target Alpha --ratio 1:1 --workdir /volume1/docker
 ```
 
-The default workspace is `C:\Work` on Windows and `/volume1/docker` when present on Linux, otherwise the current directory. Both uppercase and lowercase Alpha/Beta directory names are supported.
+The default workspace is the repository root (parent of `scripts/`), regardless of the current directory or operating system. From the repository root, run `py scripts/mergepgo.py` on Windows or `python3 scripts/mergepgo.py` on Linux with the same arguments. Use `--workdir` to override the workspace; relative paths resolve against the current directory. Both uppercase and lowercase Alpha/Beta directory names are supported.
 
 The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`.
 

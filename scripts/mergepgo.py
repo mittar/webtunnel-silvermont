@@ -364,10 +364,7 @@ def target_lock(path):
 
 
 def default_workdir():
-    if os.name == 'nt':
-        return Path(r'C:\Work')
-    synology = Path('/volume1/docker')
-    return synology if synology.is_dir() else Path.cwd()
+    return Path(__file__).resolve().parent.parent
 
 
 def profile_dir(root, name):
@@ -466,7 +463,7 @@ def host_main(argv=None):
         epilog='Ratio is always Alpha:Beta. Use original training profiles; stop profile writers first. Docker validates every output with GCC 16.2. Previous successful output is replaced only after validation.')
     parser.add_argument('--target', '-Target', required=True, type=str.capitalize, choices=('Alpha','Beta'))
     parser.add_argument('--ratio', '-Ratio', default='1:1', help='Positive Alpha:Beta weights, default 1:1; up to six decimal places.')
-    parser.add_argument('--workdir', '-WorkDir', type=Path, default=default_workdir(), help='Workspace containing Alpha/pgo and Beta/pgo (also lowercase); default C:\\Work on Windows, /volume1/docker on Synology, otherwise current directory.')
+    parser.add_argument('--workdir', '-WorkDir', type=Path, default=default_workdir(), help='Workspace containing Alpha/pgo and Beta/pgo (also lowercase); default repository root (parent of scripts/), regardless of the current directory.')
     args = parser.parse_args(argv)
     require(re.fullmatch(r'\s*[0-9]+(?:\.[0-9]{1,6})?\s*:\s*[0-9]+(?:\.[0-9]{1,6})?\s*',args.ratio),'invalid ratio')
     ratio = ':'.join(x.strip() for x in args.ratio.split(':'))

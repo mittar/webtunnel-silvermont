@@ -154,25 +154,25 @@ Use the published [PGO helper scripts](scripts/README.md) with compatible GCC 16
 
 Use [mergepgo.py](scripts/mergepgo.py) on Windows or Linux, including Synology DSM.
 
-Windows:
+Windows (from `scripts/`):
 
 ```powershell
 py mergepgo.py --target Alpha --ratio 1:1
 py mergepgo.py --target Beta --ratio 1:1
 ```
 
-Linux / Synology:
+Linux / Synology (from `scripts/`):
 
 ```sh
 python3 mergepgo.py --target Alpha --ratio 1:1
 python3 mergepgo.py --target Beta --ratio 1:1
 ```
 
-The default workspace is `C:\Work` on Windows, `/volume1/docker` on Synology, and the current directory on other Linux systems when `/volume1/docker` does not exist. Use `--workdir` to override it. For example, from the repository root on Windows:
+The default workspace is the repository root (parent of `scripts/`), regardless of the current directory or operating system. Use `--workdir` to override it; relative paths resolve against the current directory. For example, from the repository root on Windows:
 
 ```powershell
-py -3 scripts/mergepgo.py --target Alpha --ratio 1:1 --workdir .
-py -3 scripts/mergepgo.py --target Beta --ratio 1:1 --workdir .
+py -3 scripts/mergepgo.py --target Alpha --ratio 1:1
+py -3 scripts/mergepgo.py --target Beta --ratio 1:1
 ```
 
 On Linux, use `python3` instead of `py -3`.
