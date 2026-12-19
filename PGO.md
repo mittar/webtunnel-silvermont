@@ -168,7 +168,7 @@ python3 mergepgo.py --target Alpha --ratio 1:1
 python3 mergepgo.py --target Beta --ratio 1:1
 ```
 
-The default workspace is the repository root (parent of `scripts/`), regardless of the current directory or operating system. Use `--workdir` to override it; relative paths resolve against the current directory. For example, from the repository root on Windows:
+The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive), without requiring Git metadata or Dockerfiles. Use `--workdir` to override it; relative paths resolve against the current directory. For example, from the repository root on Windows:
 
 ```powershell
 py -3 scripts/mergepgo.py --target Alpha --ratio 1:1
@@ -181,14 +181,14 @@ The ratio is Alpha:Beta. Compatible Tor and library profiles are averaged per ru
 
 Use original collected profiles for merging. Standalone normalization before merging is unnecessary and may introduce additional rounding.
 
-For standalone Linux normalization, use [normpgo.py](scripts/normpgo.py):
+For standalone Linux normalization, use [normpgo.py](scripts/normpgo.py). From the repository root:
 
 ```sh
-python3 normpgo.py --targetdir /absolute/path/to/alpha/pgo --test
-python3 normpgo.py --targetdir /absolute/path/to/alpha/pgo
+python3 scripts/normpgo.py --instance alpha --test
+python3 scripts/normpgo.py --instance alpha
 ```
 
-The first command is a dry run; the second modifies profiles and creates a backup beside the script. Omitting `--targetdir` retains automatic Synology path detection. Recovery of wrapped 32-bit `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). A wrapped summary does not by itself establish that the wider ARC counters overflowed. Normalization does not guarantee profile compatibility or improved performance.
+The first command is a dry run; the second modifies profiles and creates a backup beside the script. Exactly one of `--instance alpha|beta` and `--targetdir` is required. With `--instance`, the workspace is the current working directory or its parent when named `scripts` (case-insensitive). Use `--targetdir /absolute/path/to/pgo` for other profile directories, including Docker volumes. Relative `--targetdir` paths resolve against the current directory. Recovery of wrapped 32-bit `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). A wrapped summary does not by itself establish that the wider ARC counters overflowed. Normalization does not guarantee profile compatibility or improved performance.
 
 Both scripts scan the seven required `build-*` module directories and optional `build-glibc/`, ignoring unrelated directories and ZIP archives. With Alpha as target and no matching Beta glibc profiles, glibc remains target-only and is run-normalized. With Beta as target, Alpha-only glibc files are not added. Independent glibc summary groups are kept separate from the other modules.
 
@@ -220,7 +220,7 @@ Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-t
 
 ### Review analysis results
 
-Run `stats.py` from the repository root or `scripts/`. Matching GEN and TEST build logs may remain in the root or the corresponding `alpha/` or `beta/` directory. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise its public PGO ZIP. Use `--pgo` if the exact TEST input differs.
+Run `stats.py` from the workspace root or `scripts/`. The default workspace is the current working directory or its parent when named `scripts` (case-insensitive). An explicit `--root` overrides this selection; no Git metadata or Dockerfiles are required. Matching GEN and TEST build logs may remain in the root or the corresponding `alpha/` or `beta/` directory. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise its public PGO ZIP. Use `--pgo` if the exact TEST input differs.
 
 ```powershell
 # Set the analysis directory to the extracted log archive.

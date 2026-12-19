@@ -93,7 +93,7 @@ See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and 
 | Script | Purpose |
 |---|---|
 | [mergepgo.py](scripts/mergepgo.py) | Cross-platform weighted Tor and library profile averaging with compatibility checks and optional `--workdir` |
-| [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization of supported `build-*` modules, with Synology defaults and optional `--targetdir` |
+| [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization of supported `build-*` modules; explicit `--instance` or `--targetdir` required |
 | [sanitizepgo.py](scripts/sanitizepgo.py) | GCC 16.2 GCDA and Go pprof ZIP archive sanitization |
 | [stats.py](scripts/stats.py) | PGO, GCNO/GCDA, LTO/IPA analysis and GEN/TEST compiler/linker audit |
 | [setlabels.ps1](scripts/setlabels.ps1) | Verified post-build image metadata updates without changing RootFS layers |

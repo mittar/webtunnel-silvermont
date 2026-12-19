@@ -364,7 +364,8 @@ def target_lock(path):
 
 
 def default_workdir():
-    return Path(__file__).resolve().parent.parent
+    root = Path.cwd()
+    return root.parent if root.name.lower() == "scripts" else root
 
 
 def profile_dir(root, name):
@@ -463,7 +464,7 @@ def host_main(argv=None):
         epilog='Ratio is always Alpha:Beta. Use original training profiles; stop profile writers first. Docker validates every output with GCC 16.2. Previous successful output is replaced only after validation.')
     parser.add_argument('--target', '-Target', required=True, type=str.capitalize, choices=('Alpha','Beta'))
     parser.add_argument('--ratio', '-Ratio', default='1:1', help='Positive Alpha:Beta weights, default 1:1; up to six decimal places.')
-    parser.add_argument('--workdir', '-WorkDir', type=Path, default=default_workdir(), help='Workspace containing Alpha/pgo and Beta/pgo (also lowercase); default repository root (parent of scripts/), regardless of the current directory.')
+    parser.add_argument('--workdir', '-WorkDir', type=Path, default=default_workdir(), help='Workspace containing Alpha/pgo and Beta/pgo (also lowercase); default current directory (parent when named scripts).')
     args = parser.parse_args(argv)
     require(re.fullmatch(r'\s*[0-9]+(?:\.[0-9]{1,6})?\s*:\s*[0-9]+(?:\.[0-9]{1,6})?\s*',args.ratio),'invalid ratio')
     ratio = ':'.join(x.strip() for x in args.ratio.split(':'))

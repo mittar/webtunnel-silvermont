@@ -2123,7 +2123,7 @@ def make_statistics(
 
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--root", type=Path, default=Path.cwd(), help="working directory (repository root when run from scripts/)")
+    cli.add_argument("--root", type=Path, help="working directory override; default current directory (parent when named scripts)")
     cli.add_argument("variant", nargs="?", choices=("alpha", "beta"), help="build variant")
     cli.add_argument("--instance", choices=("alpha", "beta"), help="alternative to the positional variant; inferred when unambiguous")
     cli.add_argument("--test", type=Path, help="Explicit TEST build-log ZIP; do not combine with a variant or --instance")
@@ -2140,11 +2140,12 @@ def main() -> None:
     if args.jobs < 1 or args.progress < 1:
         cli.error("--jobs and --progress must be positive integers.")
 
-    root = args.root.expanduser().resolve()
-    if root.name.lower() == "scripts" and any(
-        (root.parent / f"Dockerfile.{v}.test").is_file() for v in ("alpha", "beta")
-    ):
-        root = root.parent
+    if args.root is not None:
+        root = args.root.expanduser().resolve()
+    else:
+        root = Path.cwd()
+        if root.name.lower() == "scripts":
+            root = root.parent
     archive_path = None
     if args.test:
         archive_path = args.test.expanduser()

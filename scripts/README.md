@@ -22,7 +22,7 @@ python3 mergepgo.py --target Beta --ratio 1:1
 python3 mergepgo.py --target Alpha --ratio 1:1 --workdir /volume1/docker
 ```
 
-The default workspace is the repository root (parent of `scripts/`), regardless of the current directory or operating system. From the repository root, run `py scripts/mergepgo.py` on Windows or `python3 scripts/mergepgo.py` on Linux with the same arguments. Use `--workdir` to override the workspace; relative paths resolve against the current directory. Both uppercase and lowercase Alpha/Beta directory names are supported.
+The default workspace is the current working directory, or its parent when the directory is named `scripts` (case-insensitive). No Git metadata or Dockerfiles are required. From the workspace root, run `py scripts/mergepgo.py` on Windows or `python3 scripts/mergepgo.py` on Linux with the same arguments when the script is in `scripts/`. Use `--workdir` to override the workspace; relative paths resolve against the current directory. Both uppercase and lowercase Alpha/Beta directory names are supported.
 
 The ratio is always Alpha:Beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`.
 
@@ -34,34 +34,33 @@ Use original collected profiles rather than previously normalized or merged prof
 
 ## normpgo.py
 
-Supports Linux, including Synology DSM and the Compose examples in this repository. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Run from `/volume1/docker/alpha` or `/volume1/docker/beta`, with the GEN container stopped.
+Supports Linux, including Synology DSM. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Stop the GEN container before normalizing its profiles. Select `--instance alpha|beta` or `--targetdir`; exactly one is required. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). From `scripts/`:
 
 ```sh
-python3 normpgo.py --test
-python3 normpgo.py
+python3 normpgo.py --instance alpha --test
+python3 normpgo.py --instance alpha
 ```
 
 The first command is a dry run. The second modifies local GCDA files, normalizes counts to one run without merging, and creates a backup beside the script. Supports GCC 16.2 GCDA only. Recovery of wrapped `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)).
 
-To override automatic Synology path detection, specify the PGO directory directly. The directory must contain the same `build-*` module layout as the GEN profiles. Relative and absolute paths are supported.
+To normalize profiles in a different directory, including a Docker volume, specify the PGO directory directly. The directory must contain the same `build-*` module layout as the GEN profiles. Relative paths resolve against the current directory; absolute paths are supported.
 
 ```sh
 python3 normpgo.py --targetdir /mnt/pgo --test
 python3 normpgo.py --targetdir /mnt/pgo
 ```
 
-With `--targetdir`, the current directory need not be named `alpha` or `beta`. Backups remain beside the script. Without this option, the original Synology defaults are unchanged.
+Backups remain beside the script. No automatic Docker volume discovery is performed.
 
 The seven required `build-*` modules and optional `build-glibc/` are scanned. Unrelated directories and ZIP archives are ignored.
 
-To normalize local profile copies from the shared Synology workspace:
+To normalize local profile copies from the workspace root with scripts in `scripts/`:
 
 ```sh
-cd /volume1/docker
-python3 normpgo.py --targetdir alpha/pgo --test
-python3 normpgo.py --targetdir alpha/pgo
-python3 normpgo.py --targetdir beta/pgo --test
-python3 normpgo.py --targetdir beta/pgo
+python3 scripts/normpgo.py --instance alpha --test
+python3 scripts/normpgo.py --instance alpha
+python3 scripts/normpgo.py --instance beta --test
+python3 scripts/normpgo.py --instance beta
 ```
 
 ## stats.py
@@ -70,7 +69,7 @@ Requires Python 3.10+; `orjson` is optional. Run from the repository root, `scri
 
 For GCOV analysis, use GEN logs built with `--build-arg PGO_GCOV_NOTES=1` and the matching GCDA input. For optimizer and LTO diagnostics, use TEST logs built with `--build-arg PGO_OPT_RECORD=1`. Production TEST logs without optimizer records are also supported.
 
-TEST and GEN build-log ZIPs are searched in the working directory and its matching variant subdirectory. From `scripts/`, paths resolve against the repository root. If multiple matching ZIPs are found, specify `--test` or `--gen` explicitly. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise `alpha/alphaPGO.zip` or `beta/betaPGO.zip`. Use `--pgo` for the exact saved TEST input if different; automatic selection does not prove identity. Select `alpha`, `beta`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. `--test` cannot be combined with an explicit variant. Explicit TEST and GEN variant names must agree with each other and any explicit variant; conflicting filename and directory variants are rejected. A single available variant is inferred automatically. TEST and GEN inputs must be ZIP files; `--pgo` accepts a directory or ZIP.
+TEST and GEN build-log ZIPs are searched in the working directory and its matching variant subdirectory. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). An explicit `--root` overrides this selection. No Git metadata or Dockerfiles are required. If multiple matching ZIPs are found, specify `--test` or `--gen` explicitly. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise `alpha/alphaPGO.zip` or `beta/betaPGO.zip`. Use `--pgo` for the exact saved TEST input if different; automatic selection does not prove identity. Select `alpha`, `beta`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. `--test` cannot be combined with an explicit variant. Explicit TEST and GEN variant names must agree with each other and any explicit variant; conflicting filename and directory variants are rejected. A single available variant is inferred automatically. TEST and GEN inputs must be ZIP files; `--pgo` accepts a directory or ZIP.
 
 ```powershell
 # From the repository root:
@@ -81,7 +80,7 @@ py -3 scripts/stats.py --test alpha/alpha-test-build-logs.zip --gen alpha/alpha-
 py -3 stats.py beta
 ```
 
-Use `--test`, `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against the effective working directory (`--root`, or the repository root when run from `scripts/`). The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics and available GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
+Use `--test`, `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against the effective working directory (`--root`, or the default workspace). The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics and available GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
 
 The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. The active component set is detected from the TEST input: eight for selective glibc PGO in current Alpha, seven for Beta or older Alpha logs. Missing optimizer records are reported as unavailable, not zero; missing automatic GEN/GCDA inputs or GEN notes skip GCOV analysis with a warning in the console and summary. Invalid explicit input paths and malformed diagnostic data remain errors. The script is intended for Alpha/Beta full-PGO analysis, not Stable's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip available optimizer records. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
 

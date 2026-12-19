@@ -196,14 +196,17 @@ def summaries(profiles,label):
 def main():
     parser = argparse.ArgumentParser(description="Normalize local GCC 16.2 PGO to one run; no merge.")
     parser.add_argument('--test', action='store_true', help='Test normalization without writing; default writes changes')
-    parser.add_argument('--targetdir', type=Path, help='PGO directory; overrides automatic Synology path detection')
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--instance', choices=('alpha', 'beta'), help='PGO directory under the workspace: <instance>/pgo (current directory or parent when named scripts)')
+    target.add_argument('--targetdir', type=Path, help='Explicit PGO directory; relative paths resolve against the current directory')
     args = parser.parse_args()
     if args.targetdir is not None:
         root = args.targetdir.expanduser().resolve()
     else:
-        instance = Path.cwd().name
-        require(instance in ('alpha', 'beta'), 'Run from /volume1/docker/alpha or /volume1/docker/beta, or specify --targetdir')
-        root = Path('/volume1/@docker/volumes') / (instance + '_webtunnel-' + instance + '-state') / '_data/pgo'
+        workspace = Path.cwd()
+        if workspace.name.lower() == 'scripts':
+            workspace = workspace.parent
+        root = workspace / args.instance / 'pgo'
     normalize(root, not args.test)
 
 
