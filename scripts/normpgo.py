@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-REQUIRED_MODS = ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor')
-MODS = REQUIRED_MODS + ('build-glibc',)
 MAGIC = b'adcg*26B' # GCC 16.2, little-endian x86; 4-byte magic + 4-byte version
 FUNC, SUMMARY, BASE = 0x01000000, 0xa1000000, 0x01a10000
 U32 = (1 << 32)-1
@@ -166,12 +164,11 @@ def transform(a,b,an,bn,den):
 
 def read_tree(root):
     profiles={}
-    for path in sorted(p for m in MODS for p in (root / m).rglob('*.gcda')):
+    for path in sorted(p for m in root.glob('build-*') if m.is_dir() for p in m.rglob('*.gcda') if p.is_file()):
         rel=path.relative_to(root).as_posix()
-        require(rel.split('/')[0] in MODS,'unknown module: '+rel)
         try: profiles[rel]=parse(path.read_bytes())
         except Exception as e:raise ValueError(f'{root}/{rel}: {e}') from e
-    require(all(any(k.startswith(m+'/') for k in profiles) for m in REQUIRED_MODS),f'missing profile module in {root}')
+    require(profiles,f'no GCDA files in build-* directories under {root}')
     return profiles
 
 
@@ -197,7 +194,7 @@ def main():
     parser = argparse.ArgumentParser(description="Normalize local GCC 16.2 PGO to one run; no merge.")
     parser.add_argument('--test', action='store_true', help='Test normalization without writing; default writes changes')
     target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument('--instance', choices=('alpha', 'beta'), help='PGO directory under the workspace: <instance>/pgo (current directory or parent when named scripts)')
+    target.add_argument('--instance', choices=('alpha', 'beta', 'silvermont'), help='PGO directory under the workspace: <instance>/pgo (current directory or parent when named scripts)')
     target.add_argument('--targetdir', type=Path, help='Explicit PGO directory; relative paths resolve against the current directory')
     args = parser.parse_args()
     if args.targetdir is not None:
@@ -235,7 +232,7 @@ def normalize(root, apply=False):
         require(check == result, rel+': serialization mismatch')
         changes[rel] = payload; stats['changed'] += 1
     print('Module                Files Changed Already-1 Saturated')
-    for m in MODS:
+    for m in sorted(report):
         c=report[m]; print(f"{m:20} {c['files']:5} {c['changed']:7} {c['already_one']:9} {c['saturated']:9}")
     print(f'{root}: {len(profiles)} GCDA; {len(changes)} to normalize')
     if not apply or not changes:
