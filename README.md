@@ -57,7 +57,7 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - Experimental selective glibc PGO in Alpha for network, time, string, sorting and math PIC objects; Beta and Stable retain uninstrumented glibc.
 - Separate instrumented Alpha and Beta builds for generating profiles.
 - Build diagnostics, validation, optional compiler/linker audits and optimization records.
-- Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`), Tor growth limits (`INLINE_UNIT_GROWTH=24`, `IPA_CP_UNIT_GROWTH=6`) and opt-in final-build LTO locality (`LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=250`). Growth and locality options are not available in GEN.
+- Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`), Tor growth limits (`INLINE_UNIT_GROWTH=24`, `IPA_CP_UNIT_GROWTH=6`) and opt-in final-build LTO locality (`LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`). Growth and locality options are not available in GEN.
 - Tor memory hardening (`MEMORY_HARDENING=1` by default; available in all builds).
 
 See [PGO.md](PGO.md) for profile generation, collection, merging and analytical builds, [BUILD.md](BUILD.md) for the release build, validation and export workflow, and [CHANGELOG.md](CHANGELOG.md) for the technical development history.

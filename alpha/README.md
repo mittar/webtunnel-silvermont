@@ -10,7 +10,7 @@ Archive: [alphaPGO.zip](alphaPGO.zip)
 | OpenSSL | 4.2.0-dev | `9f08dad1be856454f2f0efa69ea1defeea26d00f` |
 | Libevent | 2.2.2-alpha | `d7e23b675629eab2fa8d3caa330c088209fee6f9` |
 | glibc | 2.44.9000 | `fb7db2037eaa94dca387afc38781f5782e86a78e` |
-| zlib-ng | 2.3.90 | `e07ff2cdd52e3b8facc753c7386a3b262b3b9673` |
+| zlib-ng | 2.3.90 | `7e623fbf6d6f837afd247b7f2836d95edcacabd8` |
 | XZ | 5.8.5 | `59fe283691c0d18793e3aad43cdf45ea700a3972` |
 | Zstd | 1.6.0 | `6b69fd7c7df1e3568d25217e1f1ca14e128c5718` |
 | gperftools | 2.19.3 | `a7d7585905ccf91629029ff123ea5716e5fc1f1a` |

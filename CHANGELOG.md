@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-20 | COMMON / BUILD | implemented | Improved default Tor LTO locality cloning cutoff (250 → 160). Updated Alpha/Beta zlib-ng to `7e623fb` (advertised zlib compatibility 1.4.0). |
 | 2026-12-20 | ALPHA / RELEASE | verified | Published updated Alpha image with 1,173 GCDA profiles, including 48 selective glibc objects, and zero coverage mismatches. Source revision: `9c2eb1b`. Digest: `8a54224604d7`. |
 | 2026-12-20 | ALPHA / PGO / DOCS | implemented | Extended selective glibc PGO with `strcspn`, `strpbrk` and `qsort`; retained 48 instrumentable objects, including cold profiles, and removed non-instrumentable selections. Expanded GEN/TEST smoke tests and profile checks. |
 | 2026-12-20 | COMMON / RELEASE | verified | Published [silvermont-2026.12.20](https://github.com/mittar/webtunnel-silvermont/releases/tag/silvermont-2026.12.20) with optimized locality settings (24/6/250/1), zero PGO coverage mismatches and build logs for all three variants. |

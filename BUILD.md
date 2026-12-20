@@ -201,7 +201,7 @@ Adjust test parallelism and timeouts:
 | `TOR_BUILD_JOBS` | `16` | All variants | Parallel Tor compilation jobs, including the clean test build |
 | `MEMORY_HARDENING` | `1` | All variants | Enables Tor bounds and object-size checks in trap mode |
 | `LOCALITY` | `0` | Alpha TEST, Beta TEST, Stable | Experimental: `1` enables `-fipa-reorder-for-locality` at Tor LTO link time |
-| `LOCALITY_SIZE_CUTOFF` | `250` | Alpha TEST, Beta TEST, Stable | Maximum function size eligible for locality cloning, in GCC internal units (1–65536); used only with `LOCALITY=1` |
+| `LOCALITY_SIZE_CUTOFF` | `160` | Alpha TEST, Beta TEST, Stable | Maximum function size eligible for locality cloning, in GCC internal units (1–65536); used only with `LOCALITY=1` |
 | `INLINE_UNIT_GROWTH` | `24` | Alpha TEST, Beta TEST, Stable | GCC inlining growth limit for Tor compilation and final LTO link |
 | `IPA_CP_UNIT_GROWTH` | `6` | Alpha TEST, Beta TEST, Stable | GCC IPA constant-propagation growth limit for Tor compilation and final LTO link |
 | `TOR_DEBUG_SYMBOLS` | `0` | All variants | Selects the Tor debug-symbol configuration |
@@ -213,7 +213,7 @@ Stable uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
 
 Use `--build-arg TOR_BUILD_JOBS=8` to reduce Tor compilation concurrency. `PGO_SINGLE_THREAD=1` overrides the main Tor build; `TOR_TEST_JOBS` controls test execution separately. Other libraries and `-flto=auto` are unchanged; the LTO worker count is not explicitly capped.
 
-Experimental locality is disabled by default and unavailable in GEN. Enable it with `--build-arg LOCALITY=1`; the default cloning size cutoff is 250. Override it with `--build-arg LOCALITY_SIZE_CUTOFF=1000` to use the GCC default cutoff. Locality may substantially increase link time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Runtime performance gains are not yet established.
+Experimental locality is disabled by default and unavailable in GEN. Enable it with `--build-arg LOCALITY=1`; the default cloning size cutoff is 160. Override it with `--build-arg LOCALITY_SIZE_CUTOFF=1000` to use the GCC default cutoff. Locality may substantially increase link time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Runtime performance gains are not yet established.
 
 The Tor growth limits default to `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. They are passed in Tor CFLAGS and target-specific linker flags for the profile-use build. Override them with `--build-arg INLINE_UNIT_GROWTH=40 --build-arg IPA_CP_UNIT_GROWTH=10` to use the GCC defaults. Separate library builds and GEN are unchanged; statically linked LTO code participates in the final Tor link.
 
