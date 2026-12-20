@@ -1,6 +1,6 @@
 # WebTunnel Silvermont
 
-Performance-optimized Tor WebTunnel Docker images specifically targeting Intel Silvermont processors with AES-NI and PCLMULQDQ support, including compatible Synology NAS models running legacy Linux 3.10.x kernels with a modern, custom-built glibc provided within the container, featuring GCC PGO/LTO, custom-built libraries, security hardening, and Alpha, Beta and Stable release channels.
+Performance-optimized Tor WebTunnel Docker images specifically targeting Intel Silvermont processors with AES-NI and PCLMULQDQ support, including compatible Synology NAS models running legacy Linux 3.10.x kernels with a modern, custom-built glibc provided within the container, featuring GCC PGO/LTO, custom-built libraries, security hardening, and Alpha, Beta and Silvermont release channels.
 
 ## Release channels
 
@@ -8,9 +8,9 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 |---|---|---|
 | Alpha | [`mittarovo/webtunnel-bridge:alpha`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.alpha.test` |
 | Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.test` |
-| Stable | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.silvermont.stable` |
+| Silvermont | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.silvermont.stable` |
 
-Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Stable is the recommended variant and uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
+Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Silvermont is the recommended variant and uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
 
 ## Deployment
 
@@ -20,7 +20,7 @@ Example Docker Compose configurations for the published images:
 |---|---|---|---|
 | Alpha | [compose.alpha.yaml](examples/compose.alpha.yaml) | `127.0.0.1:14000` | `127.0.0.1:14001` |
 | Beta | [compose.beta.yaml](examples/compose.beta.yaml) | `127.0.0.1:16000` | `127.0.0.1:16001` |
-| Stable | [compose.stable.yaml](examples/compose.stable.yaml) | `127.0.0.1:15000` | `127.0.0.1:15001` |
+| Silvermont | [compose.stable.yaml](examples/compose.stable.yaml) | `127.0.0.1:15000` | `127.0.0.1:15001` |
 
 These examples assume a Linux Docker host with host networking and an HTTPS reverse proxy running on the host. Configure a valid TLS certificate and a WebTunnel-compatible proxy route for each bridge's URL, forwarding to the corresponding WebTunnel listener. The proxy must support the WebTunnel HTTP/1.1 upgrade and bidirectional connection. Keep the local WebTunnel and ORPort listeners off the public network. Host networking shares the host network namespace; use distinct, unused ports when running multiple bridges.
 
@@ -54,10 +54,10 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - Hardware-accelerated cryptography using AES-NI and PCLMULQDQ for AES and AES-GCM workloads.
 - GCC profile-guided optimization (PGO) and link-time optimization (LTO).
 - Custom builds of OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd, gperftools/TCMalloc and glibc.
-- Experimental selective glibc PGO in Alpha for network, time, string, sorting and math PIC objects; Beta and Stable retain uninstrumented glibc.
+- Experimental selective glibc PGO in Alpha for network, time, string, sorting and math PIC objects; Beta and Silvermont retain uninstrumented glibc.
 - Separate instrumented Alpha and Beta builds for generating profiles.
 - Build diagnostics, validation, optional compiler/linker audits and optimization records.
-- Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`), Tor growth limits (`INLINE_UNIT_GROWTH=24`, `IPA_CP_UNIT_GROWTH=6`) and opt-in final-build LTO locality (`LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`). Growth and locality options are not available in GEN.
+- Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`), Tor growth limits (`INLINE_UNIT_GROWTH=24`, `IPA_CP_UNIT_GROWTH=6`) and opt-in final-build LTO locality (`LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`). Growth and locality options are not available in gen.
 - Tor memory hardening (`MEMORY_HARDENING=1` by default; available in all builds).
 
 See [PGO.md](PGO.md) for profile generation, collection, merging and analytical builds, [BUILD.md](BUILD.md) for the release build, validation and export workflow, and [CHANGELOG.md](CHANGELOG.md) for the technical development history.
@@ -66,7 +66,7 @@ See [PGO.md](PGO.md) for profile generation, collection, merging and analytical 
 
 [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip) provides 376 sanitized and run-normalized GCC 16.2 Tor profiles derived from the production workload, intended for `Dockerfile.silvermont.stable`.
 
-To build the Stable image directly from a fresh clone, follow the [Stable quick start](BUILD.md#quick-start--stable-from-a-fresh-clone). All required PGO inputs for Stable are included in this repository.
+To build the Silvermont image directly from a fresh clone, follow the [Silvermont quick start](BUILD.md#quick-start--silvermont-from-a-fresh-clone). All required PGO inputs for Silvermont are included in this repository.
 
 ```powershell
 Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
@@ -95,7 +95,7 @@ See [BUILD.md](BUILD.md#oci-image-metadata) for optional metadata arguments and 
 | [mergepgo.py](scripts/mergepgo.py) | Cross-platform weighted Tor and library profile averaging with compatibility checks and optional `--workdir` |
 | [normpgo.py](scripts/normpgo.py) | Linux GCDA normalization of all existing `build-*` modules; explicit `--instance` or `--targetdir` required |
 | [sanitizepgo.py](scripts/sanitizepgo.py) | GCC 16.2 GCDA and Go pprof ZIP archive sanitization |
-| [stats.py](scripts/stats.py) | PGO, GCNO/GCDA, LTO/IPA analysis and GEN/TEST compiler/linker audit |
+| [stats.py](scripts/stats.py) | PGO, GCNO/GCDA, LTO/IPA analysis and gen/test compiler/linker audit |
 | [setlabels.ps1](scripts/setlabels.ps1) | Verified post-build image metadata updates without changing RootFS layers |
 
 See [script documentation](scripts/README.md) for requirements, examples and safety precautions.

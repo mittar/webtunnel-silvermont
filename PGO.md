@@ -2,17 +2,17 @@
 
 This guide describes the collection, inspection, optional merging and normalization of GCC and Go profiles, followed by analytical and production builds. See [BUILD.md](BUILD.md) for release commands.
 
-## 1. Build instrumented GEN images
+## 1. Build instrumented gen images
 
 Run from the repository root in PowerShell. Keep separate profile directories for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
 
-`TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. `LOCALITY`, `LOCALITY_SIZE_CUTOFF`, `INLINE_UNIT_GROWTH` and `IPA_CP_UNIT_GROWTH` are not available in GEN.
+`TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. `LOCALITY`, `LOCALITY_SIZE_CUTOFF`, `INLINE_UNIT_GROWTH` and `IPA_CP_UNIT_GROWTH` are not available in gen.
 
-Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both GEN and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
+Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both gen and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
 
-Alpha additionally uses experimental selective glibc PGO for network, time, string, sorting and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. Beta and Stable do not use glibc PGO. Alpha selects 48 instrumentable objects, retaining zero-count profiles for cold paths. The expanded scope requires the matching Alpha profile archive; TEST rejects missing required glibc profiles.
+Alpha additionally uses experimental selective glibc PGO for network, time, string, sorting and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. Beta and Silvermont do not use glibc PGO. Alpha selects 48 instrumentable objects, retaining zero-count profiles for cold paths. The expanded scope requires the matching Alpha profile archive; test rejects missing required glibc profiles.
 
-### Alpha GEN
+### Alpha gen
 
 ```powershell
 docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 -t alpha:gen -f Dockerfile.alpha.gen .
@@ -21,7 +21,7 @@ docker save alpha:gen -o alpha_gen.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:gen -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-gen-build-logs.zip'
 ```
 
-### Beta GEN
+### Beta gen
 
 ```powershell
 docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 -t beta:gen -f Dockerfile.beta.gen .
@@ -30,7 +30,7 @@ docker save beta:gen -o beta_gen.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:gen -c 'cp /build-logs/pgo-build-logs.zip /out/beta-gen-build-logs.zip'
 ```
 
-Deploy the GEN image in the intended environment with a writable persistent mount backing `/var/lib/tor/pgo` (or its parent). GEN uses `GCOV_PREFIX=/var/lib/tor/pgo`. The deployment configuration is site-specific and not included here.
+Deploy the gen image in the intended environment with a writable persistent mount backing `/var/lib/tor/pgo` (or its parent). gen uses `GCOV_PREFIX=/var/lib/tor/pgo`. The deployment configuration is site-specific and not included here.
 
 ## 2. Inspect GCC profiles during collection
 
@@ -58,11 +58,11 @@ find "$pgo_dir" -type f -name '*.gcda' \
 docker exec "$container" grep '^GCC_VERSION=' /usr/local/share/tor-pgo/tor-generation.env
 ```
 
-The recorded GCC version uses `-dumpfullversion -dumpversion`, which may omit distribution package revisions. Retain the GEN build logs for the complete toolchain information. File counts and ages are useful diagnostics but do not alone prove profile coverage or compatibility.
+The recorded GCC version uses `-dumpfullversion -dumpversion`, which may omit distribution package revisions. Retain the gen build logs for the complete toolchain information. File counts and ages are useful diagnostics but do not alone prove profile coverage or compatibility.
 
 ### Start a fresh collection
 
-Stop the GEN container gracefully first and back up the existing profile directory. Do not delete live profiles while the instrumented process can still write them. After confirming the backup and the correct mount path, clear only the old GCC counter files and restart.
+Stop the gen container gracefully first and back up the existing profile directory. Do not delete live profiles while the instrumented process can still write them. After confirming the backup and the correct mount path, clear only the old GCC counter files and restart.
 
 ```sh
 # Set container, pgo_dir and backup_dir to verified locations first.
@@ -78,12 +78,12 @@ docker start "$container"
 
 ## 3. Collect Go CPU profiles
 
-| Channel | GEN pprof port |
+| Channel | gen pprof port |
 |---|---:|
 | Alpha | 6045 |
 | Beta | 6035 |
 
-The GEN servers listen on all interfaces inside their containers. Keep these diagnostic ports private: bind any published port to loopback or use equivalent restricted access. The commands below assume the endpoints are accessible on the Docker host at the listed loopback ports.
+The gen servers listen on all interfaces inside their containers. Keep these diagnostic ports private: bind any published port to loopback or use equivalent restricted access. The commands below assume the endpoints are accessible on the Docker host at the listed loopback ports.
 
 ```sh
 curl -fsS http://127.0.0.1:6045/debug/pprof/
@@ -113,9 +113,9 @@ docker start "$container"
 
 Transfer the exported directory into `alpha/pgo/` or `beta/pgo/` in the repository. Keep the Alpha and Beta data separate. Also transfer the matching Go samples into the corresponding variant's `pgo/` directory.
 
-## 5. Extract GEN GCNO notes
+## 5. Extract gen GCNO notes
 
-With `PGO_GCOV_NOTES=1`, GEN exports component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd, plus `glibc-gcno.tar.gz` in current Alpha. Alpha records `build-glibc/` GCDA in the same persistent PGO directory; files may not be written until graceful process exit. The glibc GCDA/GCNO count may change with source revisions. Use the notes from the matching GEN build; mismatched GCNO and GCDA files are not valid analysis inputs.
+With `PGO_GCOV_NOTES=1`, gen exports component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd, plus `glibc-gcno.tar.gz` in current Alpha. Alpha records `build-glibc/` GCDA in the same persistent PGO directory; files may not be written until graceful process exit. The glibc GCDA/GCNO count may change with source revisions. Use the notes from the matching gen build; mismatched GCNO and GCDA files are not valid analysis inputs.
 
 ```powershell
 foreach ($channel in @('alpha', 'beta')) {
@@ -137,7 +137,7 @@ If the channels are maintained in separate contexts, execute the corresponding i
 
 ## 6. Merge Go pprof samples on Windows
 
-Run separately from the `alpha/` or `beta/` directory. Replace the example image tag with the Go version used for that GEN build; using `golang:latest` is possible but less reproducible. Make sure the input glob includes only original samples, not previous merged profiles.
+Run separately from the `alpha/` or `beta/` directory. Replace the example image tag with the Go version used for that gen build; using `golang:latest` is possible but less reproducible. Make sure the input glob includes only original samples, not previous merged profiles.
 
 ```powershell
 $goImage = 'golang:latest'
@@ -146,7 +146,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Go profile merge failed' }
 Copy-Item .\pgo\webtunnel_merged.pprof .\webtunnel_merged.pprof -Force
 ```
 
-Alpha and Beta TEST Dockerfiles read `alpha/webtunnel_merged.pprof` and `beta/webtunnel_merged.pprof`, respectively, from the repository-root build context. Stable does not use Go PGO.
+Alpha and Beta test Dockerfiles read `alpha/webtunnel_merged.pprof` and `beta/webtunnel_merged.pprof`, respectively, from the repository-root build context. Silvermont does not use Go PGO.
 
 ## 7. Optional GCC profile merge and normalization
 
@@ -194,7 +194,7 @@ The merge script scans the seven required `build-*` module directories and optio
 
 ## 8. Analytical build before production
 
-Run the following build commands from the repository root. Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha also exports `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the TEST input. Legacy Alpha and Beta retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
+Run the following build commands from the repository root. Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha also exports `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the test input. Legacy Alpha and Beta retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
 
 For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The defaults are `LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`, `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. The cutoff applies only when locality is enabled. Keep the growth limits unchanged when isolating locality effects. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 
@@ -220,7 +220,7 @@ Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-t
 
 ### Review analysis results
 
-Run `stats.py` from the workspace root or `scripts/`. The default workspace is the current working directory or its parent when named `scripts` (case-insensitive). An explicit `--root` overrides this selection; no Git metadata or Dockerfiles are required. Matching GEN and TEST build logs may remain in the root or the corresponding `alpha/` or `beta/` directory. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise its public PGO ZIP. Use `--pgo` if the exact TEST input differs.
+Run `stats.py` from the workspace root or `scripts/`. The default workspace is the current working directory or its parent when named `scripts` (case-insensitive). An explicit `--root` overrides this selection; no Git metadata or Dockerfiles are required. Matching gen and test build logs may remain in the root or the corresponding `alpha/` or `beta/` directory. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise its public PGO ZIP. Use `--pgo` if the exact test input differs.
 
 ```powershell
 # Set the analysis directory to the extracted log archive.
@@ -230,21 +230,21 @@ Get-ChildItem $analysisDir -Recurse -Filter gcov-summary.txt |
 # Run from the repository root; select the matching variant:
 py -3 scripts/stats.py alpha
 py -3 scripts/stats.py beta
-# Explicit TEST and GEN ZIPs; the variant is inferred from their names:
+# Explicit test and gen ZIPs; the variant is inferred from their names:
 py -3 scripts/stats.py --test beta/beta-test-build-logs.zip --gen beta/beta-gen-build-logs.zip
 # From scripts/:
 py -3 stats.py beta
 ```
 
-Without `--test`, `stats.py` selects `alpha-test-build-logs.zip` or `beta-test-build-logs.zip` in the working directory or matching variant subdirectory. If both variants are available, specify `alpha`, `beta`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. Do not combine an explicit variant with `--test`. Conflicting variant names in explicit inputs are rejected. Multiple matching TEST or GEN ZIPs require explicit `--test` or `--gen`, respectively. TEST and GEN inputs must be ZIP files; `--pgo` accepts a directory or ZIP. Missing automatic GEN/GCDA inputs or GEN notes skip GCOV analysis with a warning in the console and summary. Production TEST logs without optimizer records remain usable; unavailable diagnostics are reported separately. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
+Without `--test`, `stats.py` selects `alpha-test-build-logs.zip` or `beta-test-build-logs.zip` in the working directory or matching variant subdirectory. If both variants are available, specify `alpha`, `beta`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. Do not combine an explicit variant with `--test`. Conflicting variant names in explicit inputs are rejected. Multiple matching test or gen ZIPs require explicit `--test` or `--gen`, respectively. test and gen inputs must be ZIP files; `--pgo` accepts a directory or ZIP. Missing automatic gen/GCDA inputs or gen notes skip GCOV analysis with a warning in the console and summary. Production test logs without optimizer records remain usable; unavailable diagnostics are reported separately. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
 
 Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
 
-GEN builds with `PGO_GCOV_NOTES=1` and analytical builds with `PGO_OPT_RECORD=1` also capture a report-only compiler/linker audit. Use the matching GEN ZIP (or GEN image TAR) and profile-use ZIP. In the generated statistics archive, review `audit/summary.txt`, `audit/gen-test-pairing-coverage.csv`, `audit/gen-test-flag-differences.csv`, `audit/producer-coverage.csv`, `audit/gen-test-link-libraries.csv` and `audit/glibc-provenance.csv`. Original audit evidence is retained separately for both phases. Pairing compares selected flags; it is not proof of full command equivalence. Link-time glibc provenance and runtime resolution are reported separately. Extended reports include `audit/gen-test-extra-flag-differences.csv`, `audit/gen-test-unmatched-commands.csv`, `audit/source-revisions.csv`, `audit/compiler-object-counts.csv`, `audit/finding-object-counts.csv`, `audit/glibc-multiarch.csv`, `audit/glibc-multiarch-counts.csv`, `audit/zlib-configuration.csv`, `audit/gcc-link-provenance.csv` and `audit/gcc-unwinder-provenance.csv`. Captured-object counts deduplicate exact source/output identities; they are not a complete filesystem inventory. Test-only ISA is classified separately from multiarch production code. Explicit ISA flags alone cannot establish runtime dispatch safety, and matching revisions alone cannot establish profile compatibility. Older audits without the extended evidence remain supported. Keep raw logs, audit evidence and original profiles private.
+gen builds with `PGO_GCOV_NOTES=1` and analytical builds with `PGO_OPT_RECORD=1` also capture a report-only compiler/linker audit. Use the matching gen ZIP (or gen image TAR) and profile-use ZIP. In the generated statistics archive, review `audit/summary.txt`, `audit/gen-test-pairing-coverage.csv`, `audit/gen-test-flag-differences.csv`, `audit/producer-coverage.csv`, `audit/gen-test-link-libraries.csv` and `audit/glibc-provenance.csv`. Original audit evidence is retained separately for both phases. Pairing compares selected flags; it is not proof of full command equivalence. Link-time glibc provenance and runtime resolution are reported separately. Extended reports include `audit/gen-test-extra-flag-differences.csv`, `audit/gen-test-unmatched-commands.csv`, `audit/source-revisions.csv`, `audit/compiler-object-counts.csv`, `audit/finding-object-counts.csv`, `audit/glibc-multiarch.csv`, `audit/glibc-multiarch-counts.csv`, `audit/zlib-configuration.csv`, `audit/gcc-link-provenance.csv` and `audit/gcc-unwinder-provenance.csv`. Captured-object counts deduplicate exact source/output identities; they are not a complete filesystem inventory. Test-only ISA is classified separately from multiarch production code. Explicit ISA flags alone cannot establish runtime dispatch safety, and matching revisions alone cannot establish profile compatibility. Older audits without the extended evidence remain supported. Keep raw logs, audit evidence and original profiles private.
 
 ## 9. Production release
 
-After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Stable production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Stable imports only `silvermont/pgo/build-tor/`; the current build workflow expects 376 Tor profile files. Its other libraries do not use the Alpha/Beta full-library PGO profiles.
+After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Silvermont production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Silvermont imports only `silvermont/pgo/build-tor/`; the current build workflow expects 376 Tor profile files. Its other libraries do not use the Alpha/Beta full-library PGO profiles.
 
 Preserve build logs, source and toolchain metadata, profile provenance and test results for later comparison. Keep original production profiles and host-specific deployment data private.
 
@@ -256,11 +256,11 @@ The repository provides [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.
 Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 ```
 
-The resulting `silvermont/pgo/build-tor/` directory is the input expected by the Stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
+The resulting `silvermont/pgo/build-tor/` directory is the input expected by the stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
 
-Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The Stable archive supplies Tor profiles only. Alpha and Beta sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. A successful Stable build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
+Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. The Silvermont archive supplies Tor profiles only. Alpha and Beta sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. A successful Silvermont build with sanitized profiles was recorded on 2026-12-15; runtime performance equivalence has not been established.
 
-Validated source revisions and toolchain metadata are documented alongside each archive: [Alpha](alpha/README.md), [Beta](beta/README.md) and [Stable](silvermont/README.md).
+Validated source revisions and toolchain metadata are documented alongside each archive: [Alpha](alpha/README.md), [Beta](beta/README.md) and [Silvermont](silvermont/README.md).
 
 ### Creating sanitized profile archives
 

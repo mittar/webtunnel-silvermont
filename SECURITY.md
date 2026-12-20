@@ -4,7 +4,7 @@
 
 | Variant | Security Support |
 | --- | --- |
-| Stable | Supported |
+| Silvermont | Supported |
 | Beta | Best effort |
 | Alpha | Experimental |
 | Older releases | Not supported |

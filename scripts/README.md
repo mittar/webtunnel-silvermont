@@ -1,6 +1,6 @@
 # Build and PGO helper scripts
 
-Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching GEN builds. Stop profile collection before merging or normalizing. Keep original collected profiles, backups and diagnostic archives private. Use sanitized profile archives for public distribution.
+Optional tools for the WebTunnel Silvermont build workflow. Use profiles from the matching gen builds. Stop profile collection before merging or normalizing. Keep original collected profiles, backups and diagnostic archives private. Use sanitized profile archives for public distribution.
 
 All Python command examples use `python`. On Windows, use `py -3` if needed; on Linux / Synology, use `python3` if `python` is unavailable or does not refer to Python 3.
 
@@ -34,7 +34,7 @@ Use original collected profiles rather than previously normalized or merged prof
 
 ## normpgo.py
 
-Supports Linux, including Synology DSM. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Stop the GEN container before normalizing its profiles. Select `--instance alpha|beta|silvermont` or `--targetdir`; exactly one is required. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). From `scripts/`:
+Supports Linux, including Synology DSM. Requires Python 3.7+ and sufficient permissions to preserve file ownership. Stop the gen container before normalizing its profiles. Select `--instance alpha|beta|silvermont` or `--targetdir`; exactly one is required. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). From `scripts/`:
 
 ```sh
 python normpgo.py --instance alpha --test
@@ -67,11 +67,11 @@ python scripts/normpgo.py --instance silvermont
 
 ## stats.py
 
-Requires Python 3.10+; `orjson` is optional. Run from the repository root, `scripts/`, or another workspace containing the TEST build-log ZIP.
+Requires Python 3.10+; `orjson` is optional. Run from the repository root, `scripts/`, or another workspace containing the test build-log ZIP.
 
-For GCOV analysis, use GEN logs built with `--build-arg PGO_GCOV_NOTES=1` and the matching GCDA input. For optimizer and LTO diagnostics, use TEST logs built with `--build-arg PGO_OPT_RECORD=1`. Production TEST logs without optimizer records are also supported.
+For GCOV analysis, use gen logs built with `--build-arg PGO_GCOV_NOTES=1` and the matching GCDA input. For optimizer and LTO diagnostics, use test logs built with `--build-arg PGO_OPT_RECORD=1`. Production test logs without optimizer records are also supported.
 
-TEST and GEN build-log ZIPs are searched in the working directory and its matching variant subdirectory. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). An explicit `--root` overrides this selection. No Git metadata or Dockerfiles are required. If multiple matching ZIPs are found, specify `--test` or `--gen` explicitly. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise `alpha/alphaPGO.zip` or `beta/betaPGO.zip`. Use `--pgo` for the exact saved TEST input if different; automatic selection does not prove identity. Select `alpha`, `beta`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. `--test` cannot be combined with an explicit variant. Explicit TEST and GEN variant names must agree with each other and any explicit variant; conflicting filename and directory variants are rejected. A single available variant is inferred automatically. TEST and GEN inputs must be ZIP files; `--pgo` accepts a directory or ZIP.
+test and gen build-log ZIPs are searched in the working directory and its matching variant subdirectory. The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive). An explicit `--root` overrides this selection. No Git metadata or Dockerfiles are required. If multiple matching ZIPs are found, specify `--test` or `--gen` explicitly. GCDA defaults to the matching variant's `pgo/` directory if it contains GCDA files, otherwise `alpha/alphaPGO.zip` or `beta/betaPGO.zip`. Use `--pgo` for the exact saved test input if different; automatic selection does not prove identity. Select `alpha`, `beta`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. `--test` cannot be combined with an explicit variant. Explicit test and gen variant names must agree with each other and any explicit variant; conflicting filename and directory variants are rejected. A single available variant is inferred automatically. test and gen inputs must be ZIP files; `--pgo` accepts a directory or ZIP.
 
 ```powershell
 # From the repository root:
@@ -82,9 +82,9 @@ python scripts/stats.py --test alpha/alpha-test-build-logs.zip --gen alpha/alpha
 python stats.py beta
 ```
 
-Use `--test`, `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against the effective working directory (`--root`, or the default workspace). The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics and available GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original GEN and TEST audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; GEN/TEST comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
+Use `--test`, `--gen` and `--pgo` to specify alternative input paths. Relative input paths are resolved against the effective working directory (`--root`, or the default workspace). The script generates `alpha_pgo_statistics.zip` or `beta_pgo_statistics.zip`, including compiler diagnostics and available GCNO/GCDA counters, optimizer records and final Tor LTO/IPA dumps. It also retains original gen and test audit evidence and produces English CSV reports under `audit/` for compiler coverage, selected flag differences, exact command pairing and linker/library provenance, including separate link-time and runtime glibc evidence. Older logs without audit remain supported; gen/test comparison requires the current audit format on both sides. Generated reports and CSV headers are now in English; consumers of the previous Czech schema must update their parsing.
 
-The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. The active component set is detected from the TEST input: eight for selective glibc PGO in current Alpha, seven for Beta or older Alpha logs. Missing optimizer records are reported as unavailable, not zero; missing automatic GEN/GCDA inputs or GEN notes skip GCOV analysis with a warning in the console and summary. Invalid explicit input paths and malformed diagnostic data remain errors. The script is intended for Alpha/Beta full-PGO analysis, not Stable's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip available optimizer records. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
+The audit is diagnostic, not a proof of complete compiler coverage or flag equivalence. The active component set is detected from the test input: eight for selective glibc PGO in current Alpha, seven for Beta or older Alpha logs. Missing optimizer records are reported as unavailable, not zero; missing automatic gen/GCDA inputs or gen notes skip GCOV analysis with a warning in the console and summary. Invalid explicit input paths and malformed diagnostic data remain errors. The script is intended for Alpha/Beta full-PGO analysis, not Silvermont's Tor-only PGO workflow. `--skip-profile-analysis` skips GCNO/GCDA analysis but does not skip available optimizer records. Keep the generated statistics and raw build evidence private if they contain local build or deployment details. Use `--help` for all options.
 
 ## sanitizepgo.py
 

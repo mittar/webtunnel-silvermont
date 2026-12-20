@@ -2,9 +2,9 @@
 
 The commands below reproduce the supplied Windows PowerShell build workflow. Run them from the repository root with Docker and Buildx available. Each profile-use Dockerfile reads its own variant directory; keep the profile sets separate.
 
-## Quick start — Stable from a fresh clone
+## Quick start — Silvermont from a fresh clone
 
-The Stable variant can be built using the public Tor PGO profiles included in this repository. No additional library profiles, Go PGO profiles or private production data are required.
+The Silvermont variant can be built using the public Tor PGO profiles included in this repository. No additional library profiles, Go PGO profiles or private production data are required.
 
 ### Prerequisites
 
@@ -42,7 +42,7 @@ $profiles.Count
 
 Expected profile count: `376`.
 
-### 4. Build and test the Stable image
+### 4. Build and test the Silvermont image
 
 Perform a full rebuild with testing enabled and strict PGO compatibility checks:
 
@@ -77,7 +77,7 @@ docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c '
 
 Review the exported build logs for test results and PGO compatibility diagnostics.
 
-The resulting `silvermont:stable` image is available locally. Follow the [Stable](#stable) section for tagging and exporting the image.
+The resulting `silvermont:stable` image is available locally. Follow the [Silvermont](#silvermont) section for tagging and exporting the image.
 
 ## Required local inputs
 
@@ -87,15 +87,15 @@ The resulting `silvermont:stable` image is available locally. Follow the [Stable
 | `Dockerfile.beta.test` | `beta/pgo/`, `beta/webtunnel_merged.pprof` |
 | `Dockerfile.silvermont.stable` | `silvermont/pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
 
-Sanitized Tor profiles for Stable are available in [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip). Sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Supply profiles compatible with the source revisions and compiler configuration. The Stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha GEN. Do not copy Alpha-only glibc profiles into the Beta or Stable build context.
+Sanitized Tor profiles for Silvermont are available in [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip). Sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Supply profiles compatible with the source revisions and compiler configuration. The stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha gen. Do not copy Alpha-only glibc profiles into the Beta or Silvermont build context.
 
-To prepare the public Stable profiles, extract the archive from the repository root:
+To prepare the public Silvermont profiles, extract the archive from the repository root:
 
 ```powershell
 Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 ```
 
-The resulting `silvermont/pgo/build-tor/` directory is ready for the Stable build.
+The resulting `silvermont/pgo/build-tor/` directory is ready for the stable build.
 
 For Alpha and Beta, extract the selected archive from the repository root:
 
@@ -143,11 +143,11 @@ Use `1` to enable a suite or `0` to disable it.
 | `TOR_TEST_JOBS` | `14` | Parallel Tor test jobs in profile-use builds |
 
 The upstream OpenSSL test suite is unavailable because the build uses `no-apps`.
-In Stable, `OPENSSL_RUN_TESTS=1` enables the separate Tor API audit.
+In Silvermont, `OPENSSL_RUN_TESTS=1` enables the separate Tor API audit.
 In Alpha and Beta full PGO variants, it enables strict auto-variable initialization compiler diagnostics rather than the upstream OpenSSL test suite.
 
 Test failures are recorded in the exported build logs and do not necessarily abort the build.
-The Stable OpenSSL API audit remains fatal on failure.
+The stable OpenSSL API audit remains fatal on failure.
 Review the test summary before releasing an image. With `TOR_DEBUG_SYMBOLS=0`, the `src/test/test_bt.sh` test may fail because `-rdynamic` is intentionally disabled. The original failure and the recognized backtrace limitation are retained in the logs; investigate any other failures.
 
 #### Test configuration examples
@@ -191,40 +191,40 @@ Adjust test parallelism and timeouts:
 
 | Argument | Default | Availability | Description |
 |---|---|---|---|
-| `PGO_MODE` | `generate` / `use` | Alpha/Beta | PGO mode selected by the Dockerfile variant |
-| `PGO_GCOV_NOTES` | `0` | GEN | `1` exports matching GCC `.gcno` notes and enables the compiler/linker audit |
-| `PGO_OPT_RECORD` | `0` | Profile-use builds | `1` enables optimization records and the compiler/linker audit |
-| `NO_MISMATCH` | `0` | Profile-use builds | `0` keeps coverage mismatches fatal; `1` downgrades them to warnings |
-| `PGO_EXPECTED_PROFILE_COUNT` | `0` | Profile-use builds | Expected Tor GCDA count; `0` selects automatic count mode |
-| `PGO_MIN_PROFILE_COUNT` | `100` | Profile-use builds | Minimum accepted Tor profile count |
+| `PGO_MODE` | `generate` / `use` | Alpha, Beta | PGO mode selected by the Dockerfile variant |
+| `PGO_GCOV_NOTES` | `0` | gen | `1` exports matching GCC `.gcno` notes and enables the compiler/linker audit |
+| `PGO_OPT_RECORD` | `0` | test, stable | `1` enables optimization records and the compiler/linker audit |
+| `NO_MISMATCH` | `0` | test, stable | `0` keeps coverage mismatches fatal; `1` downgrades them to warnings |
+| `PGO_EXPECTED_PROFILE_COUNT` | `0` | test, stable | Expected Tor GCDA count; `0` selects automatic count mode |
+| `PGO_MIN_PROFILE_COUNT` | `100` | test, stable | Minimum accepted Tor profile count |
 | `PGO_SINGLE_THREAD` | `0` | All variants | `1` selects single-threaded Tor compilation for diagnostics |
 | `TOR_BUILD_JOBS` | `16` | All variants | Parallel Tor compilation jobs, including the clean test build |
 | `MEMORY_HARDENING` | `1` | All variants | Enables Tor bounds and object-size checks in trap mode |
-| `LOCALITY` | `0` | Alpha TEST, Beta TEST, Stable | Experimental: `1` enables `-fipa-reorder-for-locality` at Tor LTO link time |
-| `LOCALITY_SIZE_CUTOFF` | `160` | Alpha TEST, Beta TEST, Stable | Maximum function size eligible for locality cloning, in GCC internal units (1–65536); used only with `LOCALITY=1` |
-| `INLINE_UNIT_GROWTH` | `24` | Alpha TEST, Beta TEST, Stable | GCC inlining growth limit for Tor compilation and final LTO link |
-| `IPA_CP_UNIT_GROWTH` | `6` | Alpha TEST, Beta TEST, Stable | GCC IPA constant-propagation growth limit for Tor compilation and final LTO link |
+| `LOCALITY` | `0` | test, stable | Experimental: `1` enables `-fipa-reorder-for-locality` at Tor LTO link time |
+| `LOCALITY_SIZE_CUTOFF` | `160` | test, stable | Maximum function size eligible for locality cloning, in GCC internal units (1–65536); used only with `LOCALITY=1` |
+| `INLINE_UNIT_GROWTH` | `24` | test, stable | GCC inlining growth limit for Tor compilation and final LTO link |
+| `IPA_CP_UNIT_GROWTH` | `6` | test, stable | GCC IPA constant-propagation growth limit for Tor compilation and final LTO link |
 | `TOR_DEBUG_SYMBOLS` | `0` | All variants | Selects the Tor debug-symbol configuration |
 | `INTEGRATED_STACK_REV` | `2` | All variants | Internal integrated-stack revision argument |
 
 Keep `PGO_MODE` at the default selected by the Dockerfile.
-GEN and profile-use Dockerfiles have different build workflows and input requirements.
-Stable uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
+gen and profile-use Dockerfiles have different build workflows and input requirements.
+Silvermont uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
 
 Use `--build-arg TOR_BUILD_JOBS=8` to reduce Tor compilation concurrency. `PGO_SINGLE_THREAD=1` overrides the main Tor build; `TOR_TEST_JOBS` controls test execution separately. Other libraries and `-flto=auto` are unchanged; the LTO worker count is not explicitly capped.
 
-Experimental locality is disabled by default and unavailable in GEN. Enable it with `--build-arg LOCALITY=1`; the default cloning size cutoff is 160. Override it with `--build-arg LOCALITY_SIZE_CUTOFF=1000` to use the GCC default cutoff. Locality may substantially increase link time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Runtime performance gains are not yet established.
+Experimental locality is disabled by default and unavailable in gen. Enable it with `--build-arg LOCALITY=1`; the default cloning size cutoff is 160. Override it with `--build-arg LOCALITY_SIZE_CUTOFF=1000` to use the GCC default cutoff. Locality may substantially increase link time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Runtime performance gains are not yet established.
 
-The Tor growth limits default to `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. They are passed in Tor CFLAGS and target-specific linker flags for the profile-use build. Override them with `--build-arg INLINE_UNIT_GROWTH=40 --build-arg IPA_CP_UNIT_GROWTH=10` to use the GCC defaults. Separate library builds and GEN are unchanged; statically linked LTO code participates in the final Tor link.
+The Tor growth limits default to `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. They are passed in Tor CFLAGS and target-specific linker flags for the profile-use build. Override them with `--build-arg INLINE_UNIT_GROWTH=40 --build-arg IPA_CP_UNIT_GROWTH=10` to use the GCC defaults. Separate library builds and gen are unchanged; statically linked LTO code participates in the final Tor link.
 
-Tor memory hardening is enabled by default. It adds `-fsanitize=bounds,object-size` and `-fsanitize-trap=bounds,object-size` to Tor compilation and linking, including the clean test build. Disable it with `--build-arg MEMORY_HARDENING=0`. Detected violations terminate Tor without requiring `libubsan` for these checks. Use fresh matching PGO profiles with the same setting in GEN and profile-use builds. Runtime performance impact is not yet established.
+Tor memory hardening is enabled by default. It adds `-fsanitize=bounds,object-size` and `-fsanitize-trap=bounds,object-size` to Tor compilation and linking, including the clean test build. Disable it with `--build-arg MEMORY_HARDENING=0`. Detected violations terminate Tor without requiring `libubsan` for these checks. Use fresh matching PGO profiles with the same setting in gen and profile-use builds. Runtime performance impact is not yet established.
 
 `NO_MISMATCH=1` does not repair incompatible profiles.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
 
-For the supplied public Stable archive, use `PGO_EXPECTED_PROFILE_COUNT=376`.
+For the supplied public Silvermont archive, use `PGO_EXPECTED_PROFILE_COUNT=376`.
 
-The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching Alpha/Beta full-PGO GEN and profile-use logs with `stats.py` as described in [PGO.md](PGO.md). Production TEST logs are supported; optimizer and final-LTO diagnostics are analyzed when available. For Stable, inspect the raw audit in `silvermont-stable-build-logs.zip`.
+The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching Alpha/Beta full-PGO gen and profile-use logs with `stats.py` as described in [PGO.md](PGO.md). Production test logs are supported; optimizer and final-LTO diagnostics are analyzed when available. For Silvermont, inspect the raw audit in `silvermont-stable-build-logs.zip`.
 
 The extended audit preserves ordered explicit ISA, optimization and linker options in `compiler-extra-flags.tsv` and observed zlib-ng CMake cache values in `zlib-config.tsv`. It records complete glibc commands recovered from interleaved `ar`/linker diagnostics, distinguishes test and support scopes, and excludes only identified detached-debug temporary objects from compiler-object coverage. Expected Tor stack-protector overrides are reported rather than removed. Link-time GCC startup objects and static archives, PIE alternatives, and the actual runtime GCC shared unwinder are tracked separately. Unobserved values are not assumed to be disabled. These changes do not alter compilation flags or diagnostic switches.
 
@@ -240,7 +240,7 @@ The extended audit preserves ordered explicit ISA, optimization and linker optio
 Source references can be overridden at build time.
 Defaults depend on the Dockerfile variant.
 
-| Argument | Alpha/Beta full PGO | Stable |
+| Argument | Alpha/Beta full PGO | Silvermont |
 |---|---|---|
 | `OPENSSL_REF` | `master` | `latest-stable` |
 | `LIBEVENT_REF` | `master` | `latest-stable` |
@@ -252,7 +252,7 @@ Defaults depend on the Dockerfile variant.
 | `TOR_REF` | Alpha: `main`; Beta: `maint-0.4.9` | `maint-0.4.9` |
 | `WEBTUNNEL_COMMIT` | Alpha: `main`; Beta: `v0.0.7` | `latest-stable` |
 
-Stable selects the highest stable release tag for all custom libraries and WebTunnel except glibc, which follows the maintained branch of the latest released series. XZ development series and prerelease tags are excluded. Use `--no-cache` to refresh source selection. Explicit overrides must be release tags or, for glibc, a release branch.
+Silvermont selects the highest stable release tag for all custom libraries and WebTunnel except glibc, which follows the maintained branch of the latest released series. XZ development series and prerelease tags are excluded. Use `--no-cache` to refresh source selection. Explicit overrides must be release tags or, for glibc, a release branch.
 
 The following arguments select source revisions where supported:
 
@@ -268,7 +268,7 @@ The following arguments select source revisions where supported:
 | `GPERFTOOLS_COMMIT` | Alpha/Beta full PGO |
 
 See the selected Dockerfile for current default commit identifiers.
-For Tor, `TOR_REF` selects the source branch, while `TOR_COMMIT` pins the exact checked-out commit. Stable does not automatically follow the branch HEAD.
+For Tor, `TOR_REF` selects the source branch, while `TOR_COMMIT` pins the exact checked-out commit. Silvermont does not automatically follow the branch HEAD.
 When overriding source revisions, keep the corresponding reference and commit arguments consistent.
 Changing source revisions may require collecting new compatible PGO profiles.
 
@@ -284,7 +284,7 @@ Debian system utilities retain their native runtime libraries.
 
 OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd and tcmalloc
 are statically linked into Tor.
-The build validates library provenance and runtime linkage. Alpha applies experimental selective PGO to glibc network and math PIC objects; glibc remains dynamically linked and outside the final Tor LTO link. Beta and Stable retain non-PGO glibc.
+The build validates library provenance and runtime linkage. Alpha applies experimental selective PGO to glibc network and math PIC objects; glibc remains dynamically linked and outside the final Tor LTO link. Beta and Silvermont retain non-PGO glibc.
 
 ## OCI image metadata
 
@@ -436,7 +436,7 @@ docker save mittarovo/webtunnel-bridge:beta -o beta_test.tar
 docker run --rm --entrypoint sh beta:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
-## Stable
+## Silvermont
 
 ### Full rebuild
 

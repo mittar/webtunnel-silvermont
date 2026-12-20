@@ -1,4 +1,4 @@
-# Stable PGO profiles
+# Silvermont PGO profiles
 
 Archive: [silvermontPGO.zip](silvermontPGO.zip)
 
