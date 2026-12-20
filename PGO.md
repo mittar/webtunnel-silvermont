@@ -10,7 +10,7 @@ Run from the repository root in PowerShell. Keep separate profile directories fo
 
 Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both GEN and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
 
-Alpha additionally uses experimental selective glibc PGO for network and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. Beta and Stable do not use glibc PGO.
+Alpha additionally uses experimental selective glibc PGO for network, time, string, sorting and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. Beta and Stable do not use glibc PGO. Alpha selects 48 instrumentable objects, retaining zero-count profiles for cold paths. The expanded scope requires the matching Alpha profile archive; TEST rejects missing required glibc profiles.
 
 ### Alpha GEN
 

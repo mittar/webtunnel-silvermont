@@ -644,7 +644,7 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         if [ "${PGO_OPT_RECORD}" = "1" ]; then GLIBC_PGO_FLAGS+=" -fsave-optimization-record"; fi; \
         test -s /var/lib/tor/glibc-pgo/build-glibc/nss/getaddrinfo.gcda; \
         # Keep new libc and libm PIC objects separate; do not instrument IFUNC dispatchers.
-        GLIBC_PGO_EXTRA_C=(time/clock_gettime string/strlcpy string/strlcat string/strtok_r string/strspn-generic string/strspn-sse4); \
+        GLIBC_PGO_EXTRA_C=(time/clock_gettime string/strlcpy string/strlcat string/strtok_r string/strspn-generic string/strspn-sse4 string/strcspn-generic string/strcspn-sse4 string/strpbrk-generic string/strpbrk-sse4 stdlib/qsort); \
         GLIBC_PGO_EXTRA_MATH=(math/e_log2 math/e_log2-fma math/s_log1p math/s_log1p-fma math/s_expm1 math/s_expm1-fma); \
         # The expanded profile-use build must not silently use the previous, smaller scope.
         for rel in "${GLIBC_PGO_EXTRA_C[@]}" "${GLIBC_PGO_EXTRA_MATH[@]}"; do \
@@ -652,10 +652,10 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         done; \
         test ! -e configparms; \
         { \
-            for obj in socket socketpair connect bind listen accept accept4 send sendto sendmsg recv recvfrom recvmsg getsockopt setsockopt getpeername getsockname shutdown poll ppoll epoll_wait epoll_pwait epoll_ctl epoll_create epoll_create1 getaddrinfo getnameinfo inet_pton inet_ntop; do \
+            for obj in connect accept accept4 send sendto sendmsg recv recvfrom recvmsg getsockopt setsockopt poll ppoll epoll_wait epoll_pwait epoll_create getaddrinfo getnameinfo inet_pton inet_ntop; do \
                 printf 'CFLAGS-%s.os += %s\n' "${obj}" "${GLIBC_PGO_FLAGS}"; \
             done; \
-            for obj in e_exp e_exp-avx e_exp-fma e_exp-fma4 e_log e_log-avx e_log-fma e_log-fma4 e_pow e_pow-fma e_pow-fma4 e_pow-avx; do \
+            for obj in e_exp e_exp-avx e_exp-fma e_exp-fma4 e_log e_log-avx e_log-fma e_log-fma4 e_pow e_pow-fma e_pow-fma4; do \
                 printf 'CFLAGS-%s.os += %s %s\n' "${obj}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
             done; \
             for rel in "${GLIBC_PGO_EXTRA_C[@]}"; do \
@@ -665,6 +665,9 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
                 printf 'CFLAGS-%s.os += %s %s\n' "${rel##*/}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
             done; \
             printf '%s\n' 'CFLAGS-getaddrinfo.os += -Werror=missing-profile'; \
+            for obj in strcspn-generic strcspn-sse4 strpbrk-generic strpbrk-sse4 qsort; do \
+                printf 'CFLAGS-%s.os += -Werror=missing-profile\n' "${obj}"; \
+            done; \
         } > configparms; \
         echo "Selective glibc PGO configparms:"; \
         cat configparms; \
@@ -716,11 +719,11 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         GLIBC_ACTUAL="$("${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --version | sed -n '1p')"; \
         echo "Installed loader: ${GLIBC_ACTUAL}"; \
         echo "GLIBC SELECTIVE PGO SMOKE TEST"; \
-        printf '%s' 'I2RlZmluZSBfR05VX1NPVVJDRQojaW5jbHVkZSA8c3lzL3NvY2tldC5oPgojaW5jbHVkZSA8bmV0ZGIuaD4KI2luY2x1ZGUgPG1hdGguaD4KI2luY2x1ZGUgPHVuaXN0ZC5oPgojaW5jbHVkZSA8c3RyaW5nLmg+CiNpbmNsdWRlIDx0aW1lLmg+CmludCBtYWluKHZvaWQpIHsKICAgIHN0cnVjdCBhZGRyaW5mbyBoaW50cyA9IHswfSwgKnJlcyA9IDA7CiAgICBpbnQgZmRbMl07IGNoYXIgYyA9IDA7CiAgICB2b2xhdGlsZSBkb3VibGUgeCA9IDEuMjUsIHkgPSAyLjU7CiAgICB2b2xhdGlsZSBkb3VibGUgdiA9IGV4cCh4KSArIGxvZyh5KSArIHBvdyh4LHkpOwogICAgaGludHMuYWlfZmFtaWx5ID0gQUZfSU5FVDsKICAgIGhpbnRzLmFpX3NvY2t0eXBlID0gU09DS19TVFJFQU07CiAgICBoaW50cy5haV9mbGFncyA9IEFJX05VTUVSSUNIT1NUIHwgQUlfTlVNRVJJQ1NFUlY7CiAgICBpZiAoZ2V0YWRkcmluZm8oIjEyNy4wLjAuMSIsICI0NDMiLCAmaGludHMsICZyZXMpICE9IDApIHJldHVybiAxOwogICAgZnJlZWFkZHJpbmZvKHJlcyk7CiAgICBpZiAoc29ja2V0cGFpcihBRl9VTklYLCBTT0NLX1NUUkVBTSwgMCwgZmQpICE9IDApIHJldHVybiAyOwogICAgaWYgKHNlbmQoZmRbMF0sICJYIiwgMSwgMCkgIT0gMSB8fCByZWN2KGZkWzFdLCAmYywgMSwgMCkgIT0gMSkgcmV0dXJuIDM7CiAgICBjbG9zZShmZFswXSk7IGNsb3NlKGZkWzFdKTsKICAgIGlmIChjICE9ICdYJyB8fCAhKHYgPiAwKSkgcmV0dXJuIDQ7CiAgICBzdHJ1Y3QgdGltZXNwZWMgdHM7CiAgICBpZiAoY2xvY2tfZ2V0dGltZShDTE9DS19NT05PVE9OSUMsICZ0cykgIT0gMCB8fAogICAgICAgIGNsb2NrX2dldHRpbWUoQ0xPQ0tfTU9OT1RPTklDX0NPQVJTRSwgJnRzKSAhPSAwKSByZXR1cm4gNTsKICAgIGNoYXIgdGV4dFsxNl0sIHRva2Vuc1tdID0gIixhYmMsZGVmIiwgKnNhdmUgPSBOVUxMOwogICAgaWYgKHN0cmxjcHkodGV4dCwgImFiYyIsIHNpemVvZih0ZXh0KSkgIT0gMyB8fAogICAgICAgIHN0cmxjYXQodGV4dCwgIlgiLCBzaXplb2YodGV4dCkpICE9IDQgfHwgc3RyY21wKHRleHQsICJhYmNYIikgIT0gMCkgcmV0dXJuIDY7CiAgICBpZiAoc3Ryc3BuKHRleHQsICJhYmMiKSAhPSAzKSByZXR1cm4gNzsKICAgIGNoYXIgKnQgPSBzdHJ0b2tfcih0b2tlbnMsICIsIiwgJnNhdmUpOwogICAgaWYgKCF0IHx8IHN0cmNtcCh0LCAiYWJjIikgIT0gMCkgcmV0dXJuIDg7CiAgICB0ID0gc3RydG9rX3IoTlVMTCwgIiwiLCAmc2F2ZSk7CiAgICBpZiAoIXQgfHwgc3RyY21wKHQsICJkZWYiKSAhPSAwIHx8IHN0cnRva19yKE5VTEwsICIsIiwgJnNhdmUpICE9IE5VTEwpIHJldHVybiA5OwogICAgdm9sYXRpbGUgZG91YmxlIGEgPSBsb2cyKHkpLCBiID0gbG9nMXAoeCksIGQgPSBleHBtMSh4KTsKICAgIGlmICghKGEgPiAxLjAgJiYgYSA8IDIuMCAmJiBiID4gMC4wICYmIGQgPiAwLjApKSByZXR1cm4gMTA7CiAgICByZXR1cm4gMDsKfQo=' | base64 -d > /tmp/glibc-pgo-smoke.c; \
+        printf '%s' 'I2RlZmluZSBfR05VX1NPVVJDRQojaW5jbHVkZSA8c3lzL3NvY2tldC5oPgojaW5jbHVkZSA8bmV0ZGIuaD4KI2luY2x1ZGUgPG1hdGguaD4KI2luY2x1ZGUgPHVuaXN0ZC5oPgojaW5jbHVkZSA8c3RyaW5nLmg+CiNpbmNsdWRlIDx0aW1lLmg+CiNpbmNsdWRlIDxzdGRsaWIuaD4KCnN0YXRpYyBpbnQgY21wX2ludChjb25zdCB2b2lkICphLCBjb25zdCB2b2lkICpiKSB7CiAgICBpbnQgeCA9ICooY29uc3QgaW50ICopYSwgeSA9ICooY29uc3QgaW50ICopYjsKICAgIHJldHVybiAoeCA+IHkpIC0gKHggPCB5KTsKfQppbnQgbWFpbih2b2lkKSB7CiAgICBzdHJ1Y3QgYWRkcmluZm8gaGludHMgPSB7MH0sICpyZXMgPSAwOwogICAgaW50IGZkWzJdOyBjaGFyIGMgPSAwOwogICAgdm9sYXRpbGUgZG91YmxlIHggPSAxLjI1LCB5ID0gMi41OwogICAgdm9sYXRpbGUgZG91YmxlIHYgPSBleHAoeCkgKyBsb2coeSkgKyBwb3coeCx5KTsKICAgIGhpbnRzLmFpX2ZhbWlseSA9IEFGX0lORVQ7CiAgICBoaW50cy5haV9zb2NrdHlwZSA9IFNPQ0tfU1RSRUFNOwogICAgaGludHMuYWlfZmxhZ3MgPSBBSV9OVU1FUklDSE9TVCB8IEFJX05VTUVSSUNTRVJWOwogICAgaWYgKGdldGFkZHJpbmZvKCIxMjcuMC4wLjEiLCAiNDQzIiwgJmhpbnRzLCAmcmVzKSAhPSAwKSByZXR1cm4gMTsKICAgIGZyZWVhZGRyaW5mbyhyZXMpOwogICAgaWYgKHNvY2tldHBhaXIoQUZfVU5JWCwgU09DS19TVFJFQU0sIDAsIGZkKSAhPSAwKSByZXR1cm4gMjsKICAgIGlmIChzZW5kKGZkWzBdLCAiWCIsIDEsIDApICE9IDEgfHwgcmVjdihmZFsxXSwgJmMsIDEsIDApICE9IDEpIHJldHVybiAzOwogICAgY2xvc2UoZmRbMF0pOyBjbG9zZShmZFsxXSk7CiAgICBpZiAoYyAhPSAnWCcgfHwgISh2ID4gMCkpIHJldHVybiA0OwogICAgc3RydWN0IHRpbWVzcGVjIHRzOwogICAgaWYgKGNsb2NrX2dldHRpbWUoQ0xPQ0tfTU9OT1RPTklDLCAmdHMpICE9IDAgfHwKICAgICAgICBjbG9ja19nZXR0aW1lKENMT0NLX01PTk9UT05JQ19DT0FSU0UsICZ0cykgIT0gMCkgcmV0dXJuIDU7CiAgICBjaGFyIHRleHRbMTZdLCB0b2tlbnNbXSA9ICIsYWJjLGRlZiIsICpzYXZlID0gTlVMTDsKICAgIGlmIChzdHJsY3B5KHRleHQsICJhYmMiLCBzaXplb2YodGV4dCkpICE9IDMgfHwKICAgICAgICBzdHJsY2F0KHRleHQsICJYIiwgc2l6ZW9mKHRleHQpKSAhPSA0IHx8IHN0cmNtcCh0ZXh0LCAiYWJjWCIpICE9IDApIHJldHVybiA2OwogICAgaWYgKHN0cnNwbih0ZXh0LCAiYWJjIikgIT0gMykgcmV0dXJuIDc7CiAgICBjaGFyICp0ID0gc3RydG9rX3IodG9rZW5zLCAiLCIsICZzYXZlKTsKICAgIGlmICghdCB8fCBzdHJjbXAodCwgImFiYyIpICE9IDApIHJldHVybiA4OwogICAgdCA9IHN0cnRva19yKE5VTEwsICIsIiwgJnNhdmUpOwogICAgaWYgKCF0IHx8IHN0cmNtcCh0LCAiZGVmIikgIT0gMCB8fCBzdHJ0b2tfcihOVUxMLCAiLCIsICZzYXZlKSAhPSBOVUxMKSByZXR1cm4gOTsKICAgIHZvbGF0aWxlIGRvdWJsZSBhID0gbG9nMih5KSwgYiA9IGxvZzFwKHgpLCBkID0gZXhwbTEoeCk7CiAgICBpZiAoIShhID4gMS4wICYmIGEgPCAyLjAgJiYgYiA+IDAuMCAmJiBkID4gMC4wKSkgcmV0dXJuIDEwOwogICAgLyogU2hvcnQgcmVqZWN0L2FjY2VwdCBzZXRzIGFuZCBzZXRzIGxvbmdlciB0aGFuIHRoZSBTU0U0LjIgbGltaXQuICovCiAgICBjb25zdCBjaGFyIHNhbXBsZVtdID0gImFiY1hkZWYiOwogICAgY29uc3QgY2hhciBsb25nc2V0W10gPSAiMDEyMzQ1Njc4OUFCQ0RFRkdISUpLTE1OT1hZWiI7CiAgICBpZiAoc3RyY3NwbihzYW1wbGUsICJYWiIpICE9IDMgfHwgc3RyY3NwbihzYW1wbGUsIGxvbmdzZXQpICE9IDMgfHwKICAgICAgICBzdHJjc3BuKHNhbXBsZSwgIjAxMiIpICE9IDcpIHJldHVybiAxMTsKICAgIGlmIChzdHJwYnJrKHNhbXBsZSwgIlhaIikgIT0gc2FtcGxlICsgMyB8fAogICAgICAgIHN0cnBicmsoc2FtcGxlLCBsb25nc2V0KSAhPSBzYW1wbGUgKyAzIHx8CiAgICAgICAgc3RycGJyayhzYW1wbGUsICIwMTIiKSAhPSBOVUxMKSByZXR1cm4gMTI7CiAgICBpbnQgc21hbGxbXSA9IHs3LCAtMywgNSwgMCwgNywgLTl9OwogICAgcXNvcnQoc21hbGwsIHNpemVvZihzbWFsbCkgLyBzaXplb2Yoc21hbGxbMF0pLCBzaXplb2Yoc21hbGxbMF0pLCBjbXBfaW50KTsKICAgIGZvciAoc2l6ZV90IGkgPSAxOyBpIDwgc2l6ZW9mKHNtYWxsKSAvIHNpemVvZihzbWFsbFswXSk7ICsraSkKICAgICAgICBpZiAoc21hbGxbaS0xXSA+IHNtYWxsW2ldKSByZXR1cm4gMTM7CiAgICAvKiBBbHNvIGV4ZXJjaXNlIHRoZSBsYXJnZXItYnVmZmVyIHNvcnRpbmcgcGF0aC4gKi8KICAgIGludCBsYXJnZVsxMDI0XTsKICAgIGZvciAoc2l6ZV90IGkgPSAwOyBpIDwgc2l6ZW9mKGxhcmdlKSAvIHNpemVvZihsYXJnZVswXSk7ICsraSkKICAgICAgICBsYXJnZVtpXSA9IChpbnQpKHNpemVvZihsYXJnZSkgLyBzaXplb2YobGFyZ2VbMF0pIC0gaSk7CiAgICBxc29ydChsYXJnZSwgc2l6ZW9mKGxhcmdlKSAvIHNpemVvZihsYXJnZVswXSksIHNpemVvZihsYXJnZVswXSksIGNtcF9pbnQpOwogICAgZm9yIChzaXplX3QgaSA9IDA7IGkgPCBzaXplb2YobGFyZ2UpIC8gc2l6ZW9mKGxhcmdlWzBdKTsgKytpKQogICAgICAgIGlmIChsYXJnZVtpXSAhPSAoaW50KWkgKyAxKSByZXR1cm4gMTQ7CiAgICByZXR1cm4gMDsKfQo=' | base64 -d > /tmp/glibc-pgo-smoke.c; \
         gcc-16 -O2 -fno-builtin /tmp/glibc-pgo-smoke.c -Wl,--no-as-needed -lm -o /tmp/glibc-pgo-smoke; \
         rm -rf /tmp/glibc-pgo-smoke-data; \
         mkdir -p /tmp/glibc-pgo-smoke-data; \
-        GCOV_PREFIX=/tmp/glibc-pgo-smoke-data GCOV_PREFIX_STRIP=0 "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --library-path "${GLIBC_PREFIX}/lib" /tmp/glibc-pgo-smoke; \
+        timeout -k 5s 60s env GCOV_PREFIX=/tmp/glibc-pgo-smoke-data GCOV_PREFIX_STRIP=0 "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --library-path "${GLIBC_PREFIX}/lib" /tmp/glibc-pgo-smoke; \
         test -z "$(find /tmp/glibc-pgo-smoke-data -type f -name '*.gcda' -print -quit)"; \
         echo "PASS: selective profile-use glibc ran without producing GCDA" > /build-logs/glibc-pgo-smoke.log; \
         rm -rf /tmp/glibc-pgo-smoke-data /tmp/glibc-pgo-smoke.c /tmp/glibc-pgo-smoke; \
@@ -730,7 +733,7 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
             echo "GLIBC_COMMIT ${GLIBC_COMMIT}"; \
             echo "GLIBC_SOURCE ${GLIBC_SOURCE}"; \
             echo "PGO_MODE selective-use"; \
-            echo "PGO_SCOPE selected_network_time_string_and_math_PIC_objects"; \
+            echo "PGO_SCOPE selected_network_time_string_math_and_sort_PIC_objects"; \
             echo "CPU silvermont"; \
             echo "CFLAGS ${GLIBC_CFLAGS}"; \
             echo "DYNAMIC_LOADER ${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \

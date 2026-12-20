@@ -22,6 +22,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-20 | ALPHA / PGO / DOCS | implemented | Extended selective glibc PGO with `strcspn`, `strpbrk` and `qsort`; retained 48 instrumentable objects, including cold profiles, and removed non-instrumentable selections. Expanded GEN/TEST smoke tests and profile checks. |
 | 2026-12-20 | COMMON / RELEASE | verified | Published [silvermont-2026.12.20](https://github.com/mittar/webtunnel-silvermont/releases/tag/silvermont-2026.12.20) with optimized locality settings (24/6/250/1), zero PGO coverage mismatches and build logs for all three variants. |
 | 2026-12-19 | COMMON / BUILD / METADATA | implemented | Added configurable Tor growth limits (24/6) and locality cloning cutoff (250), with locality remaining opt-in. Updated image labels and documentation. |
 | 2026-12-19 | ALPHA / BETA | verified | Published both images with updated upstream commits. Digests: Alpha `f775e2f9ded9`, Beta `09cf64fc0c6f`. |

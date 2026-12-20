@@ -21,10 +21,10 @@ Archive: [alphaPGO.zip](alphaPGO.zip)
 - CPU target: Silvermont
 - GCC: 16.2.0-9
 - Go: 1.27.5
-- GCDA files: 1168
+- GCDA files: 1173
 - Go CPU profiles: 1 merged pprof
-- Selective glibc PGO: enabled
+- Selective glibc PGO: enabled (48 GCDA files)
 - GCC coverage mismatches: 0
-- Validated: 2026-12-19
+- Validated: 2026-12-20
 
 These are validated target revisions, not a complete history of the original profile collection.
