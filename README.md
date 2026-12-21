@@ -10,7 +10,7 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 | Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.test` |
 | Silvermont | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.silvermont.stable` |
 
-Alpha tracks development sources. Beta uses the Alpha full-PGO build configuration with stable source revisions pinned to the Silvermont build of 2026-12-20. Silvermont is the recommended variant and uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
+Alpha tracks development sources. Beta uses the Alpha full-PGO build configuration with stable source revisions pinned to the Silvermont build of 2026-12-20. Silvermont is the recommended variant and uses the same pinned stable source revisions and full-PGO build configuration as Beta, with its own profile inputs. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
 
 ## Deployment
 
@@ -54,9 +54,9 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - Hardware-accelerated cryptography using AES-NI and PCLMULQDQ for AES and AES-GCM workloads.
 - GCC profile-guided optimization (PGO) and link-time optimization (LTO).
 - Custom builds of OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd, gperftools/TCMalloc and glibc.
-- Experimental selective glibc PGO in Alpha and Beta for network, time, string, sorting and math PIC objects; Silvermont retains uninstrumented glibc.
-- Alpha and Beta restore zlib-ng runtime CPU detection and upstream SIMD selection; GCC PGO optimizes the observed workload rather than requiring a manually restricted ISA list. OpenSSL QUIC is explicitly disabled in all variants.
-- Separate instrumented Alpha and Beta builds for generating profiles.
+- Experimental selective glibc PGO in all variants for network, time, string, sorting and math PIC objects.
+- All variants use zlib-ng runtime CPU detection and upstream SIMD selection; GCC PGO optimizes the observed workload rather than requiring a manually restricted ISA list. OpenSSL QUIC is explicitly disabled in all variants.
+- Separate instrumented Alpha, Beta and Silvermont builds for generating profiles.
 - Build diagnostics, validation, optional compiler/linker audits and optimization records.
 - Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`), Tor growth limits (`INLINE_UNIT_GROWTH=24`, `IPA_CP_UNIT_GROWTH=6`) and opt-in final-build LTO locality (`LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`). Growth and locality options are not available in gen.
 - Tor memory hardening (`MEMORY_HARDENING=1` by default; available in all builds).
@@ -65,7 +65,7 @@ See [PGO.md](PGO.md) for profile generation, collection, merging and analytical 
 
 ### PGO profiles
 
-[silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip) provides 376 sanitized and run-normalized GCC 16.2 Tor profiles derived from the production workload, intended for `Dockerfile.silvermont.stable`.
+[silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip) provides 1,183 sanitized and run-normalized GCC 16.2 profiles for Tor and seven libraries (including selective glibc PGO), plus one merged Go CPU profile, intended for `Dockerfile.silvermont.stable`.
 
 To build the Silvermont image directly from a fresh clone, follow the [Silvermont quick start](BUILD.md#quick-start--silvermont-from-a-fresh-clone). All required PGO inputs for Silvermont are included in this repository.
 
@@ -73,7 +73,7 @@ To build the Silvermont image directly from a fresh clone, follow the [Silvermon
 Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 ```
 
-Extract into a clean profile directory before building. ARC and indirect-call profiles are retained; other value profiles and first-execution ordering are cleared, removing the recorded operand values from those profiles. See [PGO.md](PGO.md#10-public-sanitized-tor-profiles) for details and compatibility requirements.
+Extract into a clean profile directory before building. ARC and indirect-call profiles are retained; other value profiles and first-execution ordering are cleared, removing the recorded operand values from those profiles. See [PGO.md](PGO.md#10-public-sanitized-profiles) for details and compatibility requirements.
 
 Public sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Extract them from the repository root as described in [BUILD.md](BUILD.md#required-local-inputs).
 
@@ -81,7 +81,7 @@ Keep original unsanitized profiles, image archives and generated logs private. P
 
 ## OCI image metadata
 
-All five Dockerfile variants define OCI image labels in the final runtime stage. These identify the project, build variant, dependency source references, pinned commits where available, CPU target, and PGO/LTO configuration. By default, version labels refer to the embedded build logs, and the license label refers to the bundled third-party license documentation. Project revision and creation date labels are initially empty unless supplied at build time; setlabels.ps1 fills in the original image creation date but does not infer the project revision.
+All six Dockerfile variants define OCI image labels in the final runtime stage. These identify the project, build variant, dependency source references, pinned commits where available, CPU target, and PGO/LTO configuration. By default, version labels refer to the embedded build logs, and the license label refers to the bundled third-party license documentation. Project revision and creation date labels are initially empty unless supplied at build time; setlabels.ps1 fills in the original image creation date but does not infer the project revision.
 
 ```powershell
 docker image inspect mittarovo/webtunnel-bridge:silvermont --format '{{json .Config.Labels}}' | ConvertFrom-Json

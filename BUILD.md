@@ -4,7 +4,7 @@ The commands below reproduce the supplied Windows PowerShell build workflow. Run
 
 ## Quick start — Silvermont from a fresh clone
 
-The Silvermont variant can be built using the public Tor PGO profiles included in this repository. No additional library profiles, Go PGO profiles or private production data are required.
+The Silvermont variant can be built using the public full-PGO archive, including GCC library profiles and a merged Go CPU profile. No private production data are required.
 
 ### Prerequisites
 
@@ -36,11 +36,12 @@ docker buildx inspect --bootstrap
 ```powershell
 Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 
-$profiles = Get-ChildItem .\silvermont\pgo\build-tor -Filter *.gcda -Recurse
+$profiles = Get-ChildItem .\silvermont\pgo -Filter *.gcda -Recurse -File
+if (!(Test-Path -LiteralPath .\silvermont\webtunnel_merged.pprof -PathType Leaf)) { throw "Missing Go PGO profile" }
 $profiles.Count
 ```
 
-Expected profile count: `376`.
+Expected profile count: `1183`.
 
 ### 4. Build and test the Silvermont image
 
@@ -55,8 +56,15 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=1 `
-  --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
+  --build-arg TESTS=0 `
+  --build-arg TOR_RUN_TESTS=1 `
+  --build-arg NO_MISMATCH=0 `
+  --build-arg LOCALITY=1 `
+  --build-arg LOCALITY_SIZE_CUTOFF=160 `
+  --build-arg INLINE_UNIT_GROWTH=24 `
+  --build-arg IPA_CP_UNIT_GROWTH=6 `
+  --build-arg PGO_OPT_RECORD=0 `
+  --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 `
   -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
@@ -72,7 +80,7 @@ docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
 ### 6. Export and review build diagnostics
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/silvermont-stable-build-logs.zip'
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
 ```
 
 Review the exported build logs for test results and PGO compatibility diagnostics.
@@ -85,9 +93,9 @@ The resulting `silvermont:stable` image is available locally. Follow the [Silver
 |---|---|
 | `Dockerfile.alpha.test` | `alpha/pgo/` (including `build-glibc/`), `alpha/webtunnel_merged.pprof` |
 | `Dockerfile.beta.test` | `beta/pgo/` (including `build-glibc/`), `beta/webtunnel_merged.pprof` |
-| `Dockerfile.silvermont.stable` | `silvermont/pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
+| `Dockerfile.silvermont.stable` | `silvermont/pgo/` (including `build-glibc/`), `silvermont/webtunnel_merged.pprof` |
 
-Sanitized Tor profiles for Silvermont are available in [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip). Sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Supply profiles compatible with the source revisions and compiler configuration. The stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha and Beta require matching selective glibc profiles from their respective gen builds. Do not substitute Alpha profiles for Beta profiles or use full-PGO glibc profiles in Silvermont.
+Sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip), [beta/betaPGO.zip](beta/betaPGO.zip) and [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip). Supply profiles compatible with the source revisions and compiler configuration. The supplied Silvermont workflow expects 1,183 GCC profile files across all eight modules. The instrumented builds are defined by `Dockerfile.alpha.gen`, `Dockerfile.beta.gen` and `Dockerfile.silvermont.gen`. All variants require matching selective glibc profiles. Keep variant inputs separate; matching source revisions alone do not prove profile compatibility.
 
 To prepare the public Silvermont profiles, extract the archive from the repository root:
 
@@ -95,7 +103,7 @@ To prepare the public Silvermont profiles, extract the archive from the reposito
 Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 ```
 
-The resulting `silvermont/pgo/build-tor/` directory is ready for the stable build.
+The resulting `silvermont/pgo/` directory and `silvermont/webtunnel_merged.pprof` are the inputs for the stable build.
 
 For Alpha and Beta, extract the selected archive from the repository root:
 
@@ -143,11 +151,9 @@ Use `1` to enable a suite or `0` to disable it.
 | `TOR_TEST_JOBS` | `14` | Parallel Tor test jobs in profile-use builds |
 
 The upstream OpenSSL test suite is unavailable because the build uses `no-apps`.
-In Silvermont, `OPENSSL_RUN_TESTS=1` enables the separate Tor API audit.
-In Alpha and Beta full PGO variants, it enables strict auto-variable initialization compiler diagnostics rather than the upstream OpenSSL test suite.
+In all variants, `OPENSSL_RUN_TESTS=1` enables strict auto-variable initialization compiler diagnostics rather than the upstream OpenSSL test suite.
 
 Test failures are recorded in the exported build logs and do not necessarily abort the build.
-The stable OpenSSL API audit remains fatal on failure.
 Review the test summary before releasing an image. With `TOR_DEBUG_SYMBOLS=0`, the `src/test/test_bt.sh` test may fail because `-rdynamic` is intentionally disabled. The original failure and the recognized backtrace limitation are retained in the logs; investigate any other failures.
 
 #### Test configuration examples
@@ -191,12 +197,12 @@ Adjust test parallelism and timeouts:
 
 | Argument | Default | Availability | Description |
 |---|---|---|---|
-| `PGO_MODE` | `generate` / `use` | Alpha, Beta | PGO mode selected by the Dockerfile variant |
+| `PGO_MODE` | `generate` / `use` | All variants | PGO mode selected by the Dockerfile variant |
 | `PGO_GCOV_NOTES` | `0` | gen | `1` exports matching GCC `.gcno` notes and enables the compiler/linker audit |
 | `PGO_OPT_RECORD` | `0` | test, stable | `1` enables optimization records and the compiler/linker audit |
 | `NO_MISMATCH` | `0` | test, stable | `0` keeps coverage mismatches fatal; `1` downgrades them to warnings |
-| `PGO_EXPECTED_PROFILE_COUNT` | `0` | test, stable | Expected Tor GCDA count; `0` selects automatic count mode |
-| `PGO_MIN_PROFILE_COUNT` | `100` | test, stable | Minimum accepted Tor profile count |
+| `PGO_EXPECTED_PROFILE_COUNT` | `0` | test, stable | Expected total GCC GCDA count; `0` selects automatic count mode |
+| `PGO_MIN_PROFILE_COUNT` | `100` | test, stable | Minimum accepted total GCC profile count |
 | `PGO_SINGLE_THREAD` | `0` | All variants | `1` selects single-threaded Tor compilation for diagnostics |
 | `TOR_BUILD_JOBS` | `16` | All variants | Parallel Tor compilation jobs, including the clean test build |
 | `MEMORY_HARDENING` | `1` | All variants | Enables Tor bounds and object-size checks in trap mode |
@@ -209,7 +215,6 @@ Adjust test parallelism and timeouts:
 
 Keep `PGO_MODE` at the default selected by the Dockerfile.
 gen and profile-use Dockerfiles have different build workflows and input requirements.
-Silvermont uses Tor-only GCC PGO and does not expose a `PGO_MODE` argument.
 
 Use `--build-arg TOR_BUILD_JOBS=8` to reduce Tor compilation concurrency. `PGO_SINGLE_THREAD=1` overrides the main Tor build; `TOR_TEST_JOBS` controls test execution separately. Other libraries and `-flto=auto` are unchanged; the LTO worker count is not explicitly capped.
 
@@ -222,9 +227,9 @@ Tor memory hardening is enabled by default. It adds `-fsanitize=bounds,object-si
 `NO_MISMATCH=1` does not repair incompatible profiles.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
 
-For the supplied public Silvermont archive, use `PGO_EXPECTED_PROFILE_COUNT=376`.
+For the supplied public Silvermont archive, use `PGO_EXPECTED_PROFILE_COUNT=1183`.
 
-The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching Alpha/Beta full-PGO gen and profile-use logs with `stats.py` as described in [PGO.md](PGO.md). Production test logs are supported; optimizer and final-LTO diagnostics are analyzed when available. For Silvermont, inspect the raw audit in `silvermont-stable-build-logs.zip`.
+The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching full-PGO gen and profile-use logs for all three variants with `stats.py` as described in [PGO.md](PGO.md). Production logs are supported; optimizer and final-LTO diagnostics are analyzed when available.
 
 The extended audit preserves ordered explicit ISA, optimization and linker options in `compiler-extra-flags.tsv` and observed zlib-ng CMake cache values in `zlib-config.tsv`. It records complete glibc commands recovered from interleaved `ar`/linker diagnostics, distinguishes test and support scopes, and excludes only identified detached-debug temporary objects from compiler-object coverage. Expected Tor stack-protector overrides are reported rather than removed. Link-time GCC startup objects and static archives, PIE alternatives, and the actual runtime GCC shared unwinder are tracked separately. Unobserved values are not assumed to be disabled. These changes do not alter compilation flags or diagnostic switches.
 
@@ -242,17 +247,17 @@ Defaults depend on the Dockerfile variant.
 
 | Argument | Alpha | Beta | Silvermont |
 |---|---|---|---|
-| `OPENSSL_REF` | `master` | `openssl-4.1.1` | `latest-stable` |
-| `LIBEVENT_REF` | `master` | `release-2.1.13-stable` | `latest-stable` |
-| `GLIBC_REF` | `master` | `release/2.44/master` | `latest-stable-branch` |
-| `ZLIB_REF` | `develop` | `2.3.3` | `latest-stable` |
-| `XZ_REF` | `master` | `v5.8.5` | `latest-stable` |
-| `ZSTD_REF` | `dev` | `v1.6.0` | `latest-stable` |
-| `GPERFTOOLS_REF` | `master` | `gperftools-2.19.3` | `latest-stable` |
+| `OPENSSL_REF` | `master` | `openssl-4.1.1` | `openssl-4.1.1` |
+| `LIBEVENT_REF` | `master` | `release-2.1.13-stable` | `release-2.1.13-stable` |
+| `GLIBC_REF` | `master` | `release/2.44/master` | `release/2.44/master` |
+| `ZLIB_REF` | `develop` | `2.3.3` | `2.3.3` |
+| `XZ_REF` | `master` | `v5.8.5` | `v5.8.5` |
+| `ZSTD_REF` | `dev` | `v1.6.0` | `v1.6.0` |
+| `GPERFTOOLS_REF` | `master` | `gperftools-2.19.3` | `gperftools-2.19.3` |
 | `TOR_REF` | `main` | `maint-0.4.9` | `maint-0.4.9` |
-| `WEBTUNNEL_COMMIT` | `main` | `v0.0.7` | `latest-stable` |
+| `WEBTUNNEL_COMMIT` | `main` | `v0.0.7` | `v0.0.7` |
 
-Silvermont selects the highest stable release tag for all custom libraries and WebTunnel except glibc, which follows the maintained branch of the latest released series. XZ development series and prerelease tags are excluded. Use `--no-cache` to refresh source selection. Explicit overrides must be release tags or, for glibc, a release branch. Beta pins the resolved library and Tor commits from the 2026-12-20 Silvermont build; it does not automatically follow newer stable releases.
+Beta and Silvermont use the same pinned stable library and Tor commits, and the same WebTunnel release tag, from the 2026-12-20 Silvermont build. They do not automatically follow newer stable dependency releases. The GCC and Go toolchains are resolved at build time; retain matching toolchain metadata with the profiles.
 
 The following arguments select source revisions where supported:
 
@@ -262,10 +267,10 @@ The following arguments select source revisions where supported:
 | `LIBEVENT_COMMIT` | All variants |
 | `GLIBC_COMMIT` | All variants |
 | `TOR_COMMIT` | All variants |
-| `ZLIB_COMMIT` | Alpha/Beta full PGO |
-| `XZ_COMMIT` | Alpha/Beta full PGO |
-| `ZSTD_COMMIT` | Alpha/Beta full PGO |
-| `GPERFTOOLS_COMMIT` | Alpha/Beta full PGO |
+| `ZLIB_COMMIT` | All variants |
+| `XZ_COMMIT` | All variants |
+| `ZSTD_COMMIT` | All variants |
+| `GPERFTOOLS_COMMIT` | All variants |
 
 See the selected Dockerfile for current default commit identifiers.
 For Tor, `TOR_REF` selects the source branch, while `TOR_COMMIT` pins the exact checked-out commit. Silvermont does not automatically follow the branch HEAD.
@@ -284,9 +289,9 @@ Debian system utilities retain their native runtime libraries.
 
 OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd and tcmalloc
 are statically linked into Tor.
-The build validates library provenance and runtime linkage. Alpha and Beta apply experimental selective PGO to glibc network, time, string, sorting and math PIC objects; glibc remains dynamically linked and outside the final Tor LTO link. Silvermont retains non-PGO glibc.
+The build validates library provenance and runtime linkage. All variants apply experimental selective PGO to glibc network, time, string, sorting and math PIC objects; glibc remains dynamically linked and outside the final Tor LTO link.
 
-Alpha and Beta zlib-ng uses `WITH_OPTIM=ON`, `WITH_NATIVE_INSTRUCTIONS=OFF` and `WITH_RUNTIME_CPU_DETECTION=ON`. Upstream selects the available SIMD implementations at runtime; GCC retains the configured Silvermont target and PGO optimizes the observed paths. Upstream `-fno-lto` exceptions for x86 SIMD objects are retained, while core C objects require LTO. Silvermont retains its previous fixed SIMD configuration. All variants explicitly disable OpenSSL QUIC.
+All variants use zlib-ng with `WITH_OPTIM=ON`, `WITH_NATIVE_INSTRUCTIONS=OFF` and `WITH_RUNTIME_CPU_DETECTION=ON`. Upstream selects the available SIMD implementations at runtime; GCC retains the configured Silvermont target and PGO optimizes the observed paths. Upstream `-fno-lto` exceptions for x86 SIMD objects are retained, while core C objects require LTO. All variants explicitly disable OpenSSL QUIC.
 
 ## OCI image metadata
 
@@ -453,8 +458,13 @@ docker buildx build `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
+  --build-arg NO_MISMATCH=0 `
+  --build-arg LOCALITY=1 `
+  --build-arg LOCALITY_SIZE_CUTOFF=160 `
+  --build-arg INLINE_UNIT_GROWTH=24 `
+  --build-arg IPA_CP_UNIT_GROWTH=6 `
   --build-arg PGO_OPT_RECORD=0 `
-  --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
+  --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 `
   -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
@@ -470,8 +480,13 @@ docker buildx build `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
   --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
+  --build-arg NO_MISMATCH=0 `
+  --build-arg LOCALITY=1 `
+  --build-arg LOCALITY_SIZE_CUTOFF=160 `
+  --build-arg INLINE_UNIT_GROWTH=24 `
+  --build-arg IPA_CP_UNIT_GROWTH=6 `
   --build-arg PGO_OPT_RECORD=0 `
-  --build-arg PGO_EXPECTED_PROFILE_COUNT=376 `
+  --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 `
   -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
@@ -479,7 +494,7 @@ docker buildx build `
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/build-logs.zip /out/silvermont-stable-build-logs.zip'
+docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
 .\scripts\setlabels.ps1 -Image silvermont:stable -LogZip silvermont-stable-build-logs.zip
 docker tag silvermont:stable mittarovo/webtunnel-bridge:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:silvermont --version

@@ -10,9 +10,9 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 |---|---|---|
 | Alpha | [`mittarovo/webtunnel-bridge:alpha`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `main` (development branch) |
 | Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `maint-0.4.9` |
-| Silvermont | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | Stable releases; Tor-only PGO and LTO in December 2026 |
+| Silvermont | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | Stable source pins; full GCC and Go PGO |
 
-**Builds:** gen = PGO profile generation; test = full PGO builds for analysis and production; stable = Tor-only PGO build.
+**Builds:** gen = PGO profile generation; test = full PGO builds for analysis and production; stable = Silvermont full PGO build.
 
 **Status:** fixed = correction; implemented = change; verified = recorded evidence; discussion = unconfirmed proposal or investigation; undetermined = unknown date or channel.
 
@@ -20,6 +20,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-21 | Silvermont / BUILD / PGO / TOOLS | implemented | Rebased Silvermont on Beta full PGO with pinned stable sources, selective glibc PGO and Go PGO. Added Silvermont gen (pprof port 6055), stats.py support and updated build inputs and documentation. |
 | 2026-12-21 | Alpha / Beta / BUILD / PGO | implemented | Rebased Beta on Alpha full PGO with stable source pins from Silvermont (2026-12-20), including selective glibc PGO. Restored zlib-ng runtime CPU detection and upstream SIMD selection in Alpha/Beta; explicitly disabled OpenSSL QUIC. |
 | 2026-12-20 | COMMON / RELEASE | verified | Published [silvermont-2026.12.20-02](https://github.com/mittar/webtunnel-silvermont/releases/tag/silvermont-2026.12.20-02) with improved locality settings (24/6/160/1) and zero PGO coverage mismatches across all three variants. |
 | 2026-12-20 | COMMON / BUILD | implemented | Improved default Tor LTO locality cloning cutoff (250 → 160). Updated Alpha/Beta zlib-ng to `7e623fb` (advertised zlib compatibility 1.4.0). |

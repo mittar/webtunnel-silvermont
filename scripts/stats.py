@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-r"""Create PGO statistics for one test build (ALPHA or BETA), no nopgo comparison.
+r"""Create PGO statistics for one profile-use build (ALPHA, BETA or SILVERMONT), no nopgo comparison.
 
 Run from the repository root, scripts/ or another build-log directory.
     py -3 scripts/stats.py --instance alpha  # repository root
     py -3 stats.py --instance beta          # scripts/
+    py -3 scripts/stats.py --instance silvermont  # repository root
     # --root selects another working directory; --test selects a specific ZIP.
 
 Default input (root and matching variant subdirectory, per instance):
     alpha-test-build-logs.zip or beta-test-build-logs.zip
+    silvermont-stable-build-logs.zip (or silvermont-test-build-logs.zip)
 Select the variant or use --test, not both. The variant can also be inferred
 from --gen. Explicit TEST and GEN variant names must agree.
 Multiple TEST inputs require --test; multiple GEN inputs require --gen.
 TEST and GEN inputs are ZIP files; GCDA inputs are directories or ZIP files.
 
 Output:
-    alpha_pgo_statistics.zip or beta_pgo_statistics.zip
+    alpha_pgo_statistics.zip, beta_pgo_statistics.zip or silvermont_pgo_statistics.zip
 
 The script analyzes every GCC/GCOV-PGO component in the test stack:
 Tor, OpenSSL, libevent, tcmalloc, zlib-ng, XZ and zstd, plus selective glibc PGO when present.
@@ -1885,27 +1887,29 @@ def write_audit_statistics(result, gen, test):
 
 
 def find_default_input(root: Path, instance: str) -> Path:
+    names = (f"{instance}-stable-build-logs.zip", f"{instance}-test-build-logs.zip") if instance == "silvermont" else (f"{instance}-test-build-logs.zip",)
     candidates = [
-        directory / f"{instance}-test-build-logs.zip"
+        directory / name
         for directory in (root, root / instance)
-        if (directory / f"{instance}-test-build-logs.zip").is_file()
+        for name in names
+        if (directory / name).is_file()
     ]
     if len(candidates) > 1:
         raise ValueError('Multiple TEST inputs found: ' + ', '.join(map(str, candidates)) + '. Specify --test.')
     if candidates:
         return candidates[0]
     raise FileNotFoundError(
-        f"Missing: {instance}-test-build-logs.zip in {root} or {root / instance}."
+        f"Missing: {' or '.join(names)} in {root} or {root / instance}."
     )
 
 
 def input_variant(path: Path | None) -> str | None:
     if path is None:
         return None
-    match = re.match(r"^(alpha|beta)(?:[-_.]|$)", path.name, re.IGNORECASE)
+    match = re.match(r"^(alpha|beta|silvermont)(?:[-_.]|$)", path.name, re.IGNORECASE)
     name_variant = match.group(1).lower() if match else None
     parent = path.parent.name.lower()
-    parent_variant = parent if parent in ("alpha", "beta") else None
+    parent_variant = parent if parent in ("alpha", "beta", "silvermont") else None
     if name_variant and parent_variant and name_variant != parent_variant:
         raise ValueError(f"Conflicting variant in input filename and directory: {path}")
     return name_variant or parent_variant
@@ -1915,12 +1919,12 @@ def resolve_instance(root: Path, instance: str | None, archive_path: Path | None
                      gen_path: Path | None = None) -> str:
     variants = {v for v in (instance, input_variant(archive_path), input_variant(gen_path)) if v is not None}
     if len(variants) > 1:
-        raise ValueError("Conflicting Alpha/Beta variants in instance, TEST or GEN input.")
+        raise ValueError("Conflicting Alpha/Beta/Silvermont variants in instance, TEST or GEN input.")
     if variants:
         return variants.pop()
     if archive_path is None:
         available = []
-        for candidate in ("alpha", "beta"):
+        for candidate in ("alpha", "beta", "silvermont"):
             try:
                 find_default_input(root, candidate)
             except FileNotFoundError:
@@ -1929,10 +1933,10 @@ def resolve_instance(root: Path, instance: str | None, archive_path: Path | None
         if len(available) == 1:
             return available[0]
         if len(available) > 1:
-            raise ValueError("Both Alpha and Beta build logs found; specify alpha, beta, --test or --gen with a named variant.")
-    if root.name.lower() in ("alpha", "beta"):
+            raise ValueError("Multiple build variants found; specify alpha, beta, silvermont, --test or --gen with a named variant.")
+    if root.name.lower() in ("alpha", "beta", "silvermont"):
         return root.name.lower()
-    raise ValueError("Cannot determine build variant; specify alpha or beta, or a named --test or --gen ZIP.")
+    raise ValueError("Cannot determine build variant; specify alpha, beta or silvermont, or a named --test or --gen ZIP.")
 
 
 def make_statistics(
@@ -2124,8 +2128,8 @@ def make_statistics(
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--root", type=Path, help="working directory override; default current directory (parent when named scripts)")
-    cli.add_argument("variant", nargs="?", choices=("alpha", "beta"), help="build variant")
-    cli.add_argument("--instance", choices=("alpha", "beta"), help="alternative to the positional variant; inferred when unambiguous")
+    cli.add_argument("variant", nargs="?", choices=("alpha", "beta", "silvermont"), help="build variant")
+    cli.add_argument("--instance", choices=("alpha", "beta", "silvermont"), help="alternative to the positional variant; inferred when unambiguous")
     cli.add_argument("--test", type=Path, help="Explicit TEST build-log ZIP; do not combine with a variant or --instance")
     cli.add_argument("--output", type=Path, help="output ZIP; default <root>/<instance>_pgo_statistics.zip")
     cli.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="parallel modules; max 8")
@@ -2174,7 +2178,7 @@ def main() -> None:
         if not output_path.is_absolute():
             output_path = root / output_path
     else:
-        output_name = "alpha_pgo_statistics.zip" if instance == "alpha" else "beta_pgo_statistics.zip"
+        output_name = f"{instance}_pgo_statistics.zip"
         output_path = root / output_name
 
     make_statistics(

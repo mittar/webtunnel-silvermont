@@ -23,6 +23,7 @@
 **/*.pprof
 !alpha/webtunnel_merged.pprof
 !beta/webtunnel_merged.pprof
+!silvermont/webtunnel_merged.pprof
 
 # Exclude local deployment, credentials and Tor identity/state data even
 # if accidentally placed inside the included PGO tree.
