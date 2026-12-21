@@ -18,11 +18,9 @@
 #   runtime = 24h PGO collection image with build logs packed in
 #             /build-logs/pgo-build-logs.zip
 # ==========================================
-# Do not forget to change these in the Tor section !!!!
-#
-# ARG TOR_REF=main
-# ARG TOR_COMMIT=7102877824d05ede173efa22c5dbe10e8109daf8
-# ==========================================
+ARG TOR_REF=main
+ARG TOR_COMMIT=7102877824d05ede173efa22c5dbe10e8109daf8
+ARG WEBTUNNEL_COMMIT=main
 
 ARG OPENSSL_REF=master
 ARG OPENSSL_COMMIT=9f08dad1be856454f2f0efa69ea1defeea26d00f
@@ -80,8 +78,8 @@ RUN --mount=type=cache,id=tor-build-apt-archives,target=/var/cache/apt,sharing=l
 # Fetch and verify Tor before any library compilation or test stage can start.
 # Every builder inherits this stage, so a Tor source/network failure stops the build early.
 FROM build-toolchain AS tor-source
-ARG TOR_REF=main
-ARG TOR_COMMIT=7102877824d05ede173efa22c5dbe10e8109daf8
+ARG TOR_REF
+ARG TOR_COMMIT
 WORKDIR /build-tor
 RUN set -euo pipefail; \
     echo "============================================================"; \
@@ -1530,9 +1528,9 @@ ENV NM=gcc-nm-16
 
 # Tor branch, tag, or commit. The requested and resolved revisions are recorded
 # /usr/local/share/tor-pgo/tor-generation.env for diagnostics only.
-ARG TOR_REF=main
-ARG TOR_COMMIT=7102877824d05ede173efa22c5dbe10e8109daf8
-ARG WEBTUNNEL_COMMIT=main
+ARG TOR_REF
+ARG TOR_COMMIT
+ARG WEBTUNNEL_COMMIT
 ARG PGO_SINGLE_THREAD=0
 ARG TOR_BUILD_JOBS=16
 ARG MEMORY_HARDENING=1
@@ -3526,9 +3524,9 @@ FROM runtime-content AS runtime
 
 # OCI image metadata (runtime only).
 # Source refs are build inputs, not resolved version strings.
-ARG TOR_REF=main
-ARG TOR_COMMIT=7102877824d05ede173efa22c5dbe10e8109daf8
-ARG WEBTUNNEL_COMMIT=main
+ARG TOR_REF
+ARG TOR_COMMIT
+ARG WEBTUNNEL_COMMIT
 ARG OPENSSL_REF
 ARG OPENSSL_COMMIT
 ARG LIBEVENT_REF

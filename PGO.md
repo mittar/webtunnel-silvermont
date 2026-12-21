@@ -210,7 +210,7 @@ The merge script scans the seven required `build-*` module directories and optio
 
 Run the following build commands from the repository root. Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. All current variants also export `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the test input. Older logs without glibc PGO retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
 
-For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The defaults are `LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`, `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. The cutoff applies only when locality is enabled. Keep the growth limits unchanged when isolating locality effects. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
+For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The defaults are `LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=16`, `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. The cutoff applies only when locality is enabled. Keep the growth limits unchanged when isolating locality effects. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 
 ### Alpha
 
@@ -235,7 +235,7 @@ Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-t
 ### Silvermont
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=0 --build-arg LOCALITY=1 --build-arg LOCALITY_SIZE_CUTOFF=160 --build-arg INLINE_UNIT_GROWTH=24 --build-arg IPA_CP_UNIT_GROWTH=6 --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 --build-arg PGO_OPT_RECORD=1 -t silvermont:stable -f Dockerfile.silvermont.stable .
+docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=0 --build-arg LOCALITY=0 --build-arg LOCALITY_SIZE_CUTOFF=16 --build-arg INLINE_UNIT_GROWTH=24 --build-arg IPA_CP_UNIT_GROWTH=6 --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 --build-arg PGO_OPT_RECORD=1 -t silvermont:stable -f Dockerfile.silvermont.stable .
 docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
 docker save silvermont:stable -o silvermont_stable.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
@@ -269,7 +269,7 @@ gen builds with `PGO_GCOV_NOTES=1` and analytical builds with `PGO_OPT_RECORD=1`
 
 ## 9. Production release
 
-After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Silvermont production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Silvermont imports the full `silvermont/pgo/` profile tree and `silvermont/webtunnel_merged.pprof`; the current release workflow expects 1,183 GCC profile files and explicitly uses locality settings (24/6/160/1).
+After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Silvermont production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Silvermont imports the full `silvermont/pgo/` profile tree and `silvermont/webtunnel_merged.pprof`; the current release workflow expects 1,183 GCC profile files and uses growth limits 24/6 with experimental locality disabled (`LOCALITY=0`, optional cutoff 16).
 
 Preserve build logs, source and toolchain metadata, profile provenance and test results for later comparison. Keep original production profiles and host-specific deployment data private.
 
@@ -283,7 +283,7 @@ Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 
 The resulting `silvermont/pgo/` directory and `silvermont/webtunnel_merged.pprof` are the inputs expected by the stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
 
-Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. Alpha and Beta sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. The final build with the merged Silvermont archive requires validation; runtime performance equivalence has not been established.
+Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. Alpha and Beta sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. On 2026-12-21, local profile-use builds of Alpha, Beta and Silvermont passed runtime/linkage validation with zero GCC coverage mismatches (1,187 / 1,183 / 1,183 GCDA files). Locality was disabled; cutoff 16 and full test suites were not exercised. Byte-for-byte identity of the local inputs with the public archives and runtime performance equivalence have not been established.
 
 Target source revisions and toolchain metadata are documented alongside each archive: [Alpha](alpha/README.md), [Beta](beta/README.md) and [Silvermont](silvermont/README.md).
 

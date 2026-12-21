@@ -24,7 +24,8 @@ Archive: [betaPGO.zip](betaPGO.zip)
 - GCDA files: 1183
 - Go CPU profiles: 1 merged pprof
 - Selective glibc PGO: enabled (48 GCDA files)
-- GCC coverage mismatches: not recorded for this archive
+- GCC coverage mismatches: 0 in the local profile-use build validated on 2026-12-21 (1,183 GCDA files)
+- Runtime/linkage validation: passed; full test suites not run
 - Archive updated: 2026-12-21
 
-These are target revisions, not a complete history of the original profile collection.
+These are target revisions, not a complete history of the original profile collection. Byte-for-byte identity of the public archive with the validated local inputs has not been established.
