@@ -10,7 +10,9 @@ Run from the repository root in PowerShell. Keep separate profile directories fo
 
 Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both gen and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
 
-Alpha additionally uses experimental selective glibc PGO for network, time, string, sorting and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. Beta and Silvermont do not use glibc PGO. Alpha selects 48 instrumentable objects, retaining zero-count profiles for cold paths. The expanded scope requires the matching Alpha profile archive; test rejects missing required glibc profiles.
+Alpha and Beta additionally use experimental selective glibc PGO for network, time, string, sorting and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. Silvermont does not use glibc PGO. Alpha and Beta select 48 instrumentable objects in the current configurations, retaining zero-count profiles for cold paths. The expanded scope requires matching per-channel profiles; test rejects missing required glibc profiles.
+
+Beta uses stable sources. Alpha and Beta use upstream zlib-ng runtime CPU dispatch. PGO optimizes measured paths; it does not guarantee removal of unused SIMD implementations.
 
 ### Alpha gen
 
@@ -115,14 +117,13 @@ Transfer the exported directory into `alpha/pgo/` or `beta/pgo/` in the reposito
 
 ## 5. Extract gen GCNO notes
 
-With `PGO_GCOV_NOTES=1`, gen exports component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd, plus `glibc-gcno.tar.gz` in current Alpha. Alpha records `build-glibc/` GCDA in the same persistent PGO directory; files may not be written until graceful process exit. The glibc GCDA/GCNO count may change with source revisions. Use the notes from the matching gen build; mismatched GCNO and GCDA files are not valid analysis inputs.
+With `PGO_GCOV_NOTES=1`, gen exports component archives inside `pgo-build-logs.zip`: Tor, OpenSSL, Libevent, TCMalloc, zlib-ng, XZ and Zstd, plus `glibc-gcno.tar.gz` in current Alpha and Beta. Both record `build-glibc/` GCDA in the same persistent PGO directory; files may not be written until graceful process exit. The glibc GCDA/GCNO count may change with source revisions. Use the notes from the matching gen build; mismatched GCNO and GCDA files are not valid analysis inputs.
 
 ```powershell
 foreach ($channel in @('alpha', 'beta')) {
     $dir = ".\${channel}-gcov"
     Expand-Archive -LiteralPath ".\${channel}-gen-build-logs.zip" -DestinationPath $dir -Force
-    $components = @('tor','openssl','libevent','tcmalloc','zlib','xz','zstd')
-    if ($channel -eq 'alpha') { $components += 'glibc' }
+    $components = @('tor','openssl','libevent','tcmalloc','zlib','xz','zstd','glibc')
     foreach ($component in $components) {
         $archive = Join-Path $dir "$component-gcno.tar.gz"
         if (!(Test-Path -LiteralPath $archive)) { throw "Missing $archive" }
@@ -133,7 +134,7 @@ foreach ($channel in @('alpha', 'beta')) {
 }
 ```
 
-If the channels are maintained in separate contexts, execute the corresponding iteration only. For pre-glibc-PGO Alpha logs, use the original seven-component list. Use clean extraction directories when comparing builds.
+If the channels are maintained in separate contexts, execute the corresponding iteration only. For older Alpha or Beta logs without glibc PGO, use the original seven-component list. Use clean extraction directories when comparing builds.
 
 ## 6. Merge Go pprof samples on Windows
 
@@ -194,7 +195,7 @@ The merge script scans the seven required `build-*` module directories and optio
 
 ## 8. Analytical build before production
 
-Run the following build commands from the repository root. Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha also exports `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the test input. Legacy Alpha and Beta retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
+Run the following build commands from the repository root. Use `PGO_OPT_RECORD=1` to collect optimization diagnostics. Current Alpha and Beta also export `glibc-opt-records.tar.gz` and its summary; `stats.py` automatically selects the eight-component analysis when selective glibc PGO is recorded in the test input. Older logs without glibc PGO retain seven-component analysis. `NO_MISMATCH=1` downgrades GCC coverage mismatch errors to warnings; it does not repair mismatched profiles. The following commands preserve the supplied analytical workflow, using the same local image tags as the production builds. A subsequent production build replaces the analytical image under that tag.
 
 For an experimental locality comparison, repeat the profile-use build with `--build-arg LOCALITY=1` and keep the same profiles, sources and toolchain. The defaults are `LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`, `INLINE_UNIT_GROWTH=24` and `IPA_CP_UNIT_GROWTH=6`. The cutoff applies only when locality is enabled. Keep the growth limits unchanged when isolating locality effects. Locality may substantially increase compilation time and peak RAM usage; if necessary, reduce parallelism with `--build-arg TOR_BUILD_JOBS=8` or lower. Use fresh matching profiles for changed source pins or compiler settings and check profile compatibility in the build audit.
 

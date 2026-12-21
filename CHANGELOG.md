@@ -2,7 +2,7 @@
 
 History of custom, performance-optimized WebTunnel/Tor Docker images targeting Intel Silvermont.
 
-**Last updated:** 2026-12-20. Dates reflect development and validation, not necessarily Docker Hub releases.
+**Last updated:** 2026-12-21. Dates reflect development and validation, not necessarily Docker Hub releases.
 
 ## Docker images and release channels
 
@@ -20,6 +20,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-21 | Alpha / Beta / BUILD / PGO | implemented | Rebased Beta on Alpha full PGO with stable source pins from Silvermont (2026-12-20), including selective glibc PGO. Restored zlib-ng runtime CPU detection and upstream SIMD selection in Alpha/Beta; explicitly disabled OpenSSL QUIC. |
 | 2026-12-20 | COMMON / RELEASE | verified | Published [silvermont-2026.12.20-02](https://github.com/mittar/webtunnel-silvermont/releases/tag/silvermont-2026.12.20-02) with improved locality settings (24/6/160/1) and zero PGO coverage mismatches across all three variants. |
 | 2026-12-20 | COMMON / BUILD | implemented | Improved default Tor LTO locality cloning cutoff (250 → 160). Updated Alpha/Beta zlib-ng to `7e623fb` (advertised zlib compatibility 1.4.0). |
 | 2026-12-20 | Alpha / RELEASE | verified | Published updated Alpha image with 1,173 GCDA profiles, including 48 selective glibc objects, and zero coverage mismatches. Source revision: `9c2eb1b`. Digest: `8a54224604d7`. |

@@ -17,20 +17,20 @@
 # ARG TOR_COMMIT=f4b87fa3a9c74c3e3aacc0dec8aae4be35445130
 # ==========================================
 
-ARG OPENSSL_REF=master
-ARG OPENSSL_COMMIT=9f08dad1be856454f2f0efa69ea1defeea26d00f
-ARG LIBEVENT_REF=master
-ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
-ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=fb7db2037eaa94dca387afc38781f5782e86a78e
-ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=7e623fbf6d6f837afd247b7f2836d95edcacabd8
-ARG XZ_REF=master
-ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
-ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=6b69fd7c7df1e3568d25217e1f1ca14e128c5718
-ARG GPERFTOOLS_REF=master
-ARG GPERFTOOLS_COMMIT=a7d7585905ccf91629029ff123ea5716e5fc1f1a
+ARG OPENSSL_REF=openssl-4.1.1
+ARG OPENSSL_COMMIT=e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39
+ARG LIBEVENT_REF=release-2.1.13-stable
+ARG LIBEVENT_COMMIT=79ddfb460847999b807cba76d04e73891f29c6ee
+ARG GLIBC_REF=release/2.44/master
+ARG GLIBC_COMMIT=ee48e27846ae649d15d995b2acd74449ee697138
+ARG ZLIB_REF=2.3.3
+ARG ZLIB_COMMIT=12731092979c6d07f42da27da673a9f6c7b13586
+ARG XZ_REF=v5.8.5
+ARG XZ_COMMIT=4ff438ec456af147cd881dc2e168c7d555ef5b51
+ARG ZSTD_REF=v1.6.0
+ARG ZSTD_COMMIT=916e8e70b33317d469a41ee837e47317807815c8
+ARG GPERFTOOLS_REF=gperftools-2.19.3
+ARG GPERFTOOLS_COMMIT=f21715726a385adba7ce3a9db2df6e18b5b6bc5c
 ARG PGO_MODE=use
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
 ARG TOR_DEBUG_SYMBOLS=0
@@ -56,20 +56,20 @@ ARG NO_MISMATCH=0
 # ONE RUNTIME GCOV COLLECTION, MAPPED FOR EVERY GCC BUILD ROOT
 #
 # Copy the CONTENTS of GEN:/var/lib/tor/pgo into build context beta/pgo/.
-# Tor, OpenSSL, Libevent, tcmalloc, zlib-ng, XZ and zstd use separate versionless build roots.
+# Tor, OpenSSL, Libevent, tcmalloc, zlib-ng, XZ, zstd and glibc use separate versionless build roots.
 # ============================================================
 FROM debian:sid-slim AS pgo-map
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY beta/pgo/ /profile-raw/
 RUN set -euo pipefail; mkdir -p /mapped; \
-    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd; do \
+    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd build-glibc; do \
         test -d "/profile-raw/${root}"; \
         test "$(find "/profile-raw/${root}" -name '*.gcda' -type f | wc -l)" -gt 0; \
     done; \
     while IFS= read -r -d '' src; do \
         rel="${src#/profile-raw/}"; \
         case "${rel%%/*}" in \
-            build-tor|build-openssl|build-libevent|build-tcmalloc|build-zlib|build-xz|build-zstd) ;; \
+            build-tor|build-openssl|build-libevent|build-tcmalloc|build-zlib|build-xz|build-zstd|build-glibc) ;; \
             *) echo "Unknown profile root: ${rel}" >&2; exit 1 ;; \
         esac; \
         name="#${rel//\//#}"; \
@@ -78,7 +78,7 @@ RUN set -euo pipefail; mkdir -p /mapped; \
     done < <(find /profile-raw -type f -name '*.gcda' -print0 | sort -z); \
     test "$(find /profile-raw -type f -name '*.gcda' | wc -l)" -eq \
          "$(find /mapped -type f -name '*.gcda' | wc -l)"; \
-    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd; do \
+    for root in build-tor build-openssl build-libevent build-tcmalloc build-zlib build-xz build-zstd build-glibc; do \
         printf '%s: %s raw profiles\n' "${root}" \
             "$(find "/profile-raw/${root}" -type f -name '*.gcda' | wc -l)"; \
     done > /profile-map-summary.txt
@@ -153,10 +153,6 @@ RUN set -euo pipefail; \
     git -c advice.detachedHead=false checkout --detach "${FETCHED_COMMIT}"; \
     test "$(git rev-parse HEAD)" = "${OPENSSL_COMMIT}"
 
-# Conservative Tor 0.4.9 OpenSSL trim: remove only clearly unused protocol/algorithm
-# families. Keep Tor-facing TLS/crypto intact: AES, ChaCha20/Poly1305, RSA, DH,
-# EC, ECX/X25519, ML-KEM, SHA*, HMAC, TLS 1.2/1.3, X.509/ASN.1/EVP/BN/BIO/PEM/ERR/RAND,
-# threads and socket BIO support.
 RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
     LOG="/tmp/openssl-build.log"; \
     mkdir -p /build-logs/test-status; \
@@ -190,15 +186,18 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
         echo "CONFIGURE"; \
         echo "------------------------------------------------------------"; \
         # no-apps also disables the OpenSSL test suite (Configure dependency apps -> tests). \
+        # Conservative Tor/WebTunnel trim. Keep the primitives and APIs used by modern Tor TLS, \
+        # X.509/key handling and the default provider, but remove daemon-unused protocol, \
+        # algorithm, dynamic-loading, console-UI and async-offload support. \
         OPENSSL_TOR_TRIM_ARGS=( \
             no-apps no-cmp no-cms no-comp no-ct no-dgram no-dso no-http no-ocsp no-psk \
-            no-rfc3779 no-srp no-srtp no-thread-pool no-ts no-tls-deprecated-ec \
+            no-quic no-rfc3779 no-srp no-srtp no-thread-pool no-ts no-tls-deprecated-ec \
             no-tls1 no-tls1_1 no-tls1-method no-tls1_1-method no-tls1_2-method \
             no-dtls1-method no-dtls1_2-method \
-            no-ascon128 no-argon2 no-aria no-bf no-blake2 no-camellia no-cast no-cmac \
+            no-argon2 no-aria no-bf no-blake2 no-camellia no-cast no-cmac \
             no-des no-dsa no-ec2m no-gost no-idea no-md4 no-mdc2 no-ml-dsa no-ocb \
             no-rc2 no-rc4 no-rmd160 no-seed no-siphash no-siv \
-            no-slh-dsa no-sm2 no-sm2-precomp no-sm3 no-sm4 no-turboshake no-whirlpool \
+            no-slh-dsa no-sm2 no-sm2-precomp no-sm3 no-sm4 no-whirlpool \
             no-hmac-drbg-kdf no-ikev2kdf no-integrity-only-ciphers no-kbkdf no-krb5kdf \
             no-pvkkdf no-snmpkdf no-srtpkdf no-sshkdf no-sskdf no-x942kdf no-x963kdf \
             no-ech no-nextprotoneg no-ssl-trace \
@@ -276,7 +275,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
         test -r "${OPENSSL_VERSION_HEADER}"; \
         OPENSSL_ACTUAL="$(sed -n 's/^# *define OPENSSL_VERSION_STR "\(.*\)"/\1/p' "${OPENSSL_VERSION_HEADER}" | sed -n '1p')"; \
         if [ -z "${OPENSSL_ACTUAL}" ]; then echo "ERROR: cannot read OPENSSL_VERSION_STR from installed OpenSSL headers" >&2; exit 1; fi; \
-        case "${OPENSSL_ACTUAL}" in 4.2.*) ;; *) echo "ERROR: expected OpenSSL 4.2.x from ${OPENSSL_REF}, got ${OPENSSL_ACTUAL}" >&2; exit 1 ;; esac; \
+        case "${OPENSSL_ACTUAL}" in 4.1.*) ;; *) echo "ERROR: expected OpenSSL 4.1.x from ${OPENSSL_REF}, got ${OPENSSL_ACTUAL}" >&2; exit 1 ;; esac; \
         { \
             echo "OpenSSL ${OPENSSL_ACTUAL}"; \
             echo "REF ${OPENSSL_REF}"; \
@@ -285,7 +284,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
             echo "LINKAGE STATIC_IN_TOR"; \
             echo "PGO_MODE ${PGO_MODE}"; \
             echo "ARCHIVES libssl.a libcrypto.a"; \
-            echo "DISABLED_CONFIG no-apps no-dso no-thread-pool no-tls1_2-method no-turboshake"; \
+            echo "DISABLED_CONFIG no-apps no-dso no-thread-pool no-tls1_2-method no-quic"; \
             echo "OPENSSL_TESTS disabled_by_no-apps"; \
             echo "AUTO_VAR_INIT_FLAGS -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init"; \
             echo "AUTO_VAR_INIT_WERROR ${AUTO_VAR_INIT_WERROR_STATE}"; \
@@ -513,6 +512,7 @@ FROM tor-source AS glibc-builder
 ARG GLIBC_REF
 ARG GLIBC_COMMIT
 ARG PGO_OPT_RECORD
+ARG NO_MISMATCH
 ARG TESTS
 ARG GLIBC_RUN_TESTS
 ARG GLIBC_TIMEOUTFACTOR=5
@@ -524,14 +524,25 @@ ENV CC=gcc-16
 ENV CXX=g++-16
 
 ENV GLIBC_PREFIX=/opt/glibc
-# The dynamic loader and libc need a separate, validated libgcov bootstrap for PGO.
-# Keep this glibc build uninstrumented so it remains usable by Tor and libgcov.
+# EXPERIMENT: selected shared-library objects use GCC PGO.
+# Loader, startup, allocator, stdio and libgcov support functions stay uninstrumented.
 # GCC 16: glibc time/test_time.c deliberately adds -Wno-format.  Without this
 # per-warning override, -Werror=format-security turns GCC's "ignored without
 # -Wformat" diagnostic into a test-build failure.  Keep the warning enabled
 # everywhere else; only its fatal status is relaxed.
 ENV GLIBC_CFLAGS="-O2 -march=silvermont -mtune=silvermont -mpclmul -ftree-partial-pre -fsplit-paths -fvect-cost-model=dynamic -pipe -fomit-frame-pointer -Wformat -Werror=format-security -Wno-error=format-security -fstack-clash-protection -ftrivial-auto-var-init=zero"
 
+
+# Absolute object paths use hierarchical profile names; also retain the flat
+# form in this isolated directory for compiler path-mangling variations.
+COPY --from=pgo-map /profile-raw/build-glibc/ /var/lib/tor/glibc-pgo/build-glibc/
+RUN set -euo pipefail; \
+    while IFS= read -r -d '' src; do \
+        rel="${src#/var/lib/tor/glibc-pgo/}"; \
+        name="#${rel//\//#}"; \
+        test ! -e "/var/lib/tor/glibc-pgo/${name}"; \
+        cp -- "${src}" "/var/lib/tor/glibc-pgo/${name}"; \
+    done < <(find /var/lib/tor/glibc-pgo/build-glibc -type f -name '*.gcda' -print0)
 
 WORKDIR /src
 
@@ -625,12 +636,57 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
             --enable-fortify-source=3 \
             --enable-bind-now \
             --disable-werror; \
+        # EXPERIMENT: profile only selected PIC library objects, not libc startup or rtld. \
+        GLIBC_PGO_FLAGS="-fprofile-use -fprofile-dir=/var/lib/tor/glibc-pgo -fprofile-correction -Wno-error=missing-profile"; \
+        case "${NO_MISMATCH}" in 0|1) ;; *) echo "ERROR: NO_MISMATCH must be 0 or 1"; exit 2 ;; esac; \
+        if [ "${NO_MISMATCH}" = "1" ]; then GLIBC_PGO_FLAGS+=" -Wno-error=coverage-mismatch"; fi; \
+        case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
+        if [ "${PGO_OPT_RECORD}" = "1" ]; then GLIBC_PGO_FLAGS+=" -fsave-optimization-record"; fi; \
+        test -s /var/lib/tor/glibc-pgo/build-glibc/nss/getaddrinfo.gcda; \
+        # Keep new libc and libm PIC objects separate; do not instrument IFUNC dispatchers.
+        GLIBC_PGO_EXTRA_C=(time/clock_gettime string/strlcpy string/strlcat string/strtok_r string/strspn-generic string/strspn-sse4 string/strcspn-generic string/strcspn-sse4 string/strpbrk-generic string/strpbrk-sse4 stdlib/qsort); \
+        GLIBC_PGO_EXTRA_MATH=(math/e_log2 math/e_log2-fma math/s_log1p math/s_log1p-fma math/s_expm1 math/s_expm1-fma); \
+        # The expanded profile-use build must not silently use the previous, smaller scope.
+        for rel in "${GLIBC_PGO_EXTRA_C[@]}" "${GLIBC_PGO_EXTRA_MATH[@]}"; do \
+            test -s "/var/lib/tor/glibc-pgo/build-glibc/${rel}.gcda" || { echo "ERROR: missing expanded glibc profile ${rel}.gcda; collect with the matching Beta GEN" >&2; exit 1; }; \
+        done; \
+        test ! -e configparms; \
+        { \
+            for obj in connect accept accept4 send sendto sendmsg recv recvfrom recvmsg getsockopt setsockopt poll ppoll epoll_wait epoll_pwait epoll_create getaddrinfo getnameinfo inet_pton inet_ntop; do \
+                printf 'CFLAGS-%s.os += %s\n' "${obj}" "${GLIBC_PGO_FLAGS}"; \
+            done; \
+            for obj in e_exp e_exp-avx e_exp-fma e_exp-fma4 e_log e_log-avx e_log-fma e_log-fma4 e_pow e_pow-fma e_pow-fma4; do \
+                printf 'CFLAGS-%s.os += %s %s\n' "${obj}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
+            done; \
+            for rel in "${GLIBC_PGO_EXTRA_C[@]}"; do \
+                printf 'CFLAGS-%s.os += %s\n' "${rel##*/}" "${GLIBC_PGO_FLAGS}"; \
+            done; \
+            for rel in "${GLIBC_PGO_EXTRA_MATH[@]}"; do \
+                printf 'CFLAGS-%s.os += %s %s\n' "${rel##*/}" "${GLIBC_PGO_FLAGS}" "-fprofile-filter-files='.*sysdeps/ieee754/dbl-64/.*[.]c'"; \
+            done; \
+            printf '%s\n' 'CFLAGS-getaddrinfo.os += -Werror=missing-profile'; \
+            for obj in strcspn-generic strcspn-sse4 strpbrk-generic strpbrk-sse4 qsort; do \
+                printf 'CFLAGS-%s.os += -Werror=missing-profile\n' "${obj}"; \
+            done; \
+        } > configparms; \
+        echo "Selective glibc PGO configparms:"; \
+        cat configparms; \
+        cp configparms /build-logs/glibc-pgo-configparms.txt; \
         echo; \
         echo "------------------------------------------------------------"; \
         echo "BUILD"; \
         echo "------------------------------------------------------------"; \
         echo "Logging : diagnostics (quiet make; routine archive output omitted)"; \
         glibc_make -j"$(nproc)"; \
+        test -s /build-glibc/nss/getaddrinfo.os; \
+        readelf -Ws /build-glibc/nss/getaddrinfo.os > /tmp/glibc-pgo-object-symbols; \
+        if grep -q __gcov_init /tmp/glibc-pgo-object-symbols; then echo "ERROR: GEN instrumentation in TEST object"; exit 1; fi; \
+        for rel in "${GLIBC_PGO_EXTRA_C[@]}" "${GLIBC_PGO_EXTRA_MATH[@]}"; do \
+            test -s "/build-glibc/${rel}.os" || { echo "ERROR: missing selected glibc object ${rel}.os" >&2; exit 1; }; \
+            readelf -Ws "/build-glibc/${rel}.os" > /tmp/glibc-pgo-object-symbols; \
+            if grep -q __gcov_ /tmp/glibc-pgo-object-symbols; then echo "ERROR: GEN instrumentation in TEST object ${rel}.os" >&2; exit 1; fi; \
+        done; \
+        rm -f /tmp/glibc-pgo-object-symbols; \
         echo "GLIBC build: PASS"; \
         if [ "${RUN_TESTS}" = "1" ]; then \
             echo; \
@@ -656,14 +712,28 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         glibc_make install; \
         echo "GLIBC install: PASS"; \
         test -x "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
+        readelf -Ws "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" > /tmp/glibc-pgo-loader-symbols; \
+        if grep -q __gcov_ /tmp/glibc-pgo-loader-symbols; then echo "ERROR: GCOV instrumentation in glibc loader" >&2; exit 1; fi; \
+        rm -f /tmp/glibc-pgo-loader-symbols; \
         test -s "${GLIBC_PREFIX}/lib/libc.so.6"; \
         GLIBC_ACTUAL="$("${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --version | sed -n '1p')"; \
         echo "Installed loader: ${GLIBC_ACTUAL}"; \
+        echo "GLIBC SELECTIVE PGO SMOKE TEST"; \
+        printf '%s' 'I2RlZmluZSBfR05VX1NPVVJDRQojaW5jbHVkZSA8c3lzL3NvY2tldC5oPgojaW5jbHVkZSA8bmV0ZGIuaD4KI2luY2x1ZGUgPG1hdGguaD4KI2luY2x1ZGUgPHVuaXN0ZC5oPgojaW5jbHVkZSA8c3RyaW5nLmg+CiNpbmNsdWRlIDx0aW1lLmg+CiNpbmNsdWRlIDxzdGRsaWIuaD4KCnN0YXRpYyBpbnQgY21wX2ludChjb25zdCB2b2lkICphLCBjb25zdCB2b2lkICpiKSB7CiAgICBpbnQgeCA9ICooY29uc3QgaW50ICopYSwgeSA9ICooY29uc3QgaW50ICopYjsKICAgIHJldHVybiAoeCA+IHkpIC0gKHggPCB5KTsKfQppbnQgbWFpbih2b2lkKSB7CiAgICBzdHJ1Y3QgYWRkcmluZm8gaGludHMgPSB7MH0sICpyZXMgPSAwOwogICAgaW50IGZkWzJdOyBjaGFyIGMgPSAwOwogICAgdm9sYXRpbGUgZG91YmxlIHggPSAxLjI1LCB5ID0gMi41OwogICAgdm9sYXRpbGUgZG91YmxlIHYgPSBleHAoeCkgKyBsb2coeSkgKyBwb3coeCx5KTsKICAgIGhpbnRzLmFpX2ZhbWlseSA9IEFGX0lORVQ7CiAgICBoaW50cy5haV9zb2NrdHlwZSA9IFNPQ0tfU1RSRUFNOwogICAgaGludHMuYWlfZmxhZ3MgPSBBSV9OVU1FUklDSE9TVCB8IEFJX05VTUVSSUNTRVJWOwogICAgaWYgKGdldGFkZHJpbmZvKCIxMjcuMC4wLjEiLCAiNDQzIiwgJmhpbnRzLCAmcmVzKSAhPSAwKSByZXR1cm4gMTsKICAgIGZyZWVhZGRyaW5mbyhyZXMpOwogICAgaWYgKHNvY2tldHBhaXIoQUZfVU5JWCwgU09DS19TVFJFQU0sIDAsIGZkKSAhPSAwKSByZXR1cm4gMjsKICAgIGlmIChzZW5kKGZkWzBdLCAiWCIsIDEsIDApICE9IDEgfHwgcmVjdihmZFsxXSwgJmMsIDEsIDApICE9IDEpIHJldHVybiAzOwogICAgY2xvc2UoZmRbMF0pOyBjbG9zZShmZFsxXSk7CiAgICBpZiAoYyAhPSAnWCcgfHwgISh2ID4gMCkpIHJldHVybiA0OwogICAgc3RydWN0IHRpbWVzcGVjIHRzOwogICAgaWYgKGNsb2NrX2dldHRpbWUoQ0xPQ0tfTU9OT1RPTklDLCAmdHMpICE9IDAgfHwKICAgICAgICBjbG9ja19nZXR0aW1lKENMT0NLX01PTk9UT05JQ19DT0FSU0UsICZ0cykgIT0gMCkgcmV0dXJuIDU7CiAgICBjaGFyIHRleHRbMTZdLCB0b2tlbnNbXSA9ICIsYWJjLGRlZiIsICpzYXZlID0gTlVMTDsKICAgIGlmIChzdHJsY3B5KHRleHQsICJhYmMiLCBzaXplb2YodGV4dCkpICE9IDMgfHwKICAgICAgICBzdHJsY2F0KHRleHQsICJYIiwgc2l6ZW9mKHRleHQpKSAhPSA0IHx8IHN0cmNtcCh0ZXh0LCAiYWJjWCIpICE9IDApIHJldHVybiA2OwogICAgaWYgKHN0cnNwbih0ZXh0LCAiYWJjIikgIT0gMykgcmV0dXJuIDc7CiAgICBjaGFyICp0ID0gc3RydG9rX3IodG9rZW5zLCAiLCIsICZzYXZlKTsKICAgIGlmICghdCB8fCBzdHJjbXAodCwgImFiYyIpICE9IDApIHJldHVybiA4OwogICAgdCA9IHN0cnRva19yKE5VTEwsICIsIiwgJnNhdmUpOwogICAgaWYgKCF0IHx8IHN0cmNtcCh0LCAiZGVmIikgIT0gMCB8fCBzdHJ0b2tfcihOVUxMLCAiLCIsICZzYXZlKSAhPSBOVUxMKSByZXR1cm4gOTsKICAgIHZvbGF0aWxlIGRvdWJsZSBhID0gbG9nMih5KSwgYiA9IGxvZzFwKHgpLCBkID0gZXhwbTEoeCk7CiAgICBpZiAoIShhID4gMS4wICYmIGEgPCAyLjAgJiYgYiA+IDAuMCAmJiBkID4gMC4wKSkgcmV0dXJuIDEwOwogICAgLyogU2hvcnQgcmVqZWN0L2FjY2VwdCBzZXRzIGFuZCBzZXRzIGxvbmdlciB0aGFuIHRoZSBTU0U0LjIgbGltaXQuICovCiAgICBjb25zdCBjaGFyIHNhbXBsZVtdID0gImFiY1hkZWYiOwogICAgY29uc3QgY2hhciBsb25nc2V0W10gPSAiMDEyMzQ1Njc4OUFCQ0RFRkdISUpLTE1OT1hZWiI7CiAgICBpZiAoc3RyY3NwbihzYW1wbGUsICJYWiIpICE9IDMgfHwgc3RyY3NwbihzYW1wbGUsIGxvbmdzZXQpICE9IDMgfHwKICAgICAgICBzdHJjc3BuKHNhbXBsZSwgIjAxMiIpICE9IDcpIHJldHVybiAxMTsKICAgIGlmIChzdHJwYnJrKHNhbXBsZSwgIlhaIikgIT0gc2FtcGxlICsgMyB8fAogICAgICAgIHN0cnBicmsoc2FtcGxlLCBsb25nc2V0KSAhPSBzYW1wbGUgKyAzIHx8CiAgICAgICAgc3RycGJyayhzYW1wbGUsICIwMTIiKSAhPSBOVUxMKSByZXR1cm4gMTI7CiAgICBpbnQgc21hbGxbXSA9IHs3LCAtMywgNSwgMCwgNywgLTl9OwogICAgcXNvcnQoc21hbGwsIHNpemVvZihzbWFsbCkgLyBzaXplb2Yoc21hbGxbMF0pLCBzaXplb2Yoc21hbGxbMF0pLCBjbXBfaW50KTsKICAgIGZvciAoc2l6ZV90IGkgPSAxOyBpIDwgc2l6ZW9mKHNtYWxsKSAvIHNpemVvZihzbWFsbFswXSk7ICsraSkKICAgICAgICBpZiAoc21hbGxbaS0xXSA+IHNtYWxsW2ldKSByZXR1cm4gMTM7CiAgICAvKiBBbHNvIGV4ZXJjaXNlIHRoZSBsYXJnZXItYnVmZmVyIHNvcnRpbmcgcGF0aC4gKi8KICAgIGludCBsYXJnZVsxMDI0XTsKICAgIGZvciAoc2l6ZV90IGkgPSAwOyBpIDwgc2l6ZW9mKGxhcmdlKSAvIHNpemVvZihsYXJnZVswXSk7ICsraSkKICAgICAgICBsYXJnZVtpXSA9IChpbnQpKHNpemVvZihsYXJnZSkgLyBzaXplb2YobGFyZ2VbMF0pIC0gaSk7CiAgICBxc29ydChsYXJnZSwgc2l6ZW9mKGxhcmdlKSAvIHNpemVvZihsYXJnZVswXSksIHNpemVvZihsYXJnZVswXSksIGNtcF9pbnQpOwogICAgZm9yIChzaXplX3QgaSA9IDA7IGkgPCBzaXplb2YobGFyZ2UpIC8gc2l6ZW9mKGxhcmdlWzBdKTsgKytpKQogICAgICAgIGlmIChsYXJnZVtpXSAhPSAoaW50KWkgKyAxKSByZXR1cm4gMTQ7CiAgICByZXR1cm4gMDsKfQo=' | base64 -d > /tmp/glibc-pgo-smoke.c; \
+        gcc-16 -O2 -fno-builtin /tmp/glibc-pgo-smoke.c -Wl,--no-as-needed -lm -o /tmp/glibc-pgo-smoke; \
+        rm -rf /tmp/glibc-pgo-smoke-data; \
+        mkdir -p /tmp/glibc-pgo-smoke-data; \
+        timeout -k 5s 60s env GCOV_PREFIX=/tmp/glibc-pgo-smoke-data GCOV_PREFIX_STRIP=0 "${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2" --library-path "${GLIBC_PREFIX}/lib" /tmp/glibc-pgo-smoke; \
+        test -z "$(find /tmp/glibc-pgo-smoke-data -type f -name '*.gcda' -print -quit)"; \
+        echo "PASS: selective profile-use glibc ran without producing GCDA" > /build-logs/glibc-pgo-smoke.log; \
+        rm -rf /tmp/glibc-pgo-smoke-data /tmp/glibc-pgo-smoke.c /tmp/glibc-pgo-smoke; \
+        echo "GLIBC SELECTIVE PGO SMOKE TEST: PASS"; \
         { \
             echo "GLIBC_REF ${GLIBC_REF}"; \
             echo "GLIBC_COMMIT ${GLIBC_COMMIT}"; \
             echo "GLIBC_SOURCE ${GLIBC_SOURCE}"; \
-            echo "PGO_MODE disabled"; \
+            echo "PGO_MODE selective-use"; \
+            echo "PGO_SCOPE selected_network_time_string_math_and_sort_PIC_objects"; \
             echo "CPU silvermont"; \
             echo "CFLAGS ${GLIBC_CFLAGS}"; \
             echo "DYNAMIC_LOADER ${GLIBC_PREFIX}/lib/ld-linux-x86-64.so.2"; \
@@ -702,6 +772,19 @@ RUN RUN_TESTS="${GLIBC_RUN_TESTS:-${TESTS}}"; \
         echo "No failed glibc tests" > /build-logs/glibc-failed-tests.log; \
     fi
 
+# Optional optimizer evidence for the experimental eighth PGO component.
+RUN set -euo pipefail; \
+    cd /build-glibc; \
+    if [ "${PGO_OPT_RECORD}" = "1" ]; then \
+        COUNT="$(find . -type f -name '*.opt-record.json.gz' | wc -l)"; \
+        test "${COUNT}" -gt 0; \
+        printf 'glibc optimizer records: %s\n' "${COUNT}" > /build-logs/glibc-opt-record-summary.txt; \
+        find . -type f -name '*.opt-record.json.gz' -print0 | tar --null -czf /build-logs/glibc-opt-records.tar.gz -T -; \
+    else \
+        printf 'glibc optimizer records: 0 (disabled by PGO_OPT_RECORD=0)\n' > /build-logs/glibc-opt-record-summary.txt; \
+        tar -czf /build-logs/glibc-opt-records.tar.gz --files-from /dev/null; \
+    fi
+
 RUN set -euo pipefail; \
     SRC="/src/glibc"; DEST="/licenses/glibc"; \
     mkdir -p "${DEST}"; \
@@ -715,7 +798,7 @@ RUN set -euo pipefail; \
     test -n "$(find "${DEST}" -type f -print -quit)"
 
 # ============================================================
-# CUSTOM ZLIB-NG develop (ZLIB_COMPAT)
+# CUSTOM ZLIB-NG 2.3.3 (ZLIB_COMPAT)
 #
 # Build a private static libz.a for whole-program LTO integration into Tor on Silvermont. Keep build-time helpers on
 # Debian Sid's libc; the Tor ELF switches to glibc 2.44 after its tests.
@@ -779,7 +862,7 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
         echo "CUSTOM ZLIB-NG BUILD (ZLIB_COMPAT)"; \
         echo "============================================================"; \
         echo "Ref     : ${ZLIB_REF}"; \
-        echo "Target  : x86_64 / Silvermont, SSSE3, SSE4.2, PCLMULQDQ"; \
+        echo "Target  : x86_64 / Silvermont, runtime CPU detection"; \
         echo "Prefix  : ${ZLIB_PREFIX}"; \
         echo "CFLAGS  : ${ZLIB_CFLAGS} ${OPT_RECORD_FLAG}"; \
         echo "LDFLAGS : ${ZLIB_LDFLAGS} ${OPT_RECORD_FLAG}"; \
@@ -811,25 +894,15 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
             -DBUILD_SHARED_LIBS=OFF \
             -DZLIB_COMPAT=ON \
             -DWITH_OPTIM=ON \
-            -DWITH_NATIVE_INSTRUCTIONS=ON \
-            -DNATIVE_ARCH_OVERRIDE="-march=silvermont -maes -mpclmul" \
-            -DWITH_RUNTIME_CPU_DETECTION=OFF \
-            -DWITH_SSSE3=ON \
-            -DWITH_SSE41=ON \
-            -DWITH_SSE42=ON \
-            -DWITH_PCLMULQDQ=ON \
-            -DWITH_AVX2=OFF \
-            -DWITH_AVX512=OFF \
-            -DWITH_AVX512VNNI=OFF \
-            -DWITH_VPCLMULQDQ=OFF \
+            -DWITH_NATIVE_INSTRUCTIONS=OFF \
+            -DWITH_RUNTIME_CPU_DETECTION=ON \
             -DBUILD_TESTING="${ZLIB_BUILD_TESTING}" \
             -DWITH_GTEST=OFF \
             -DINSTALL_UTILS=OFF; \
         echo; \
         test -s build/compile_commands.json; \
-        if grep -q -- '-fno-lto' build/compile_commands.json; then \
-            echo "ERROR: zlib-ng compile commands still contain -fno-lto" >&2; exit 1; \
-        fi; \
+        # Preserve upstream no-LTO isolation for runtime-dispatched x86 sources. \
+        python3 -c 'import json, shlex, sys; entries = json.load(open("build/compile_commands.json")); rows = [(e["file"], [a for a in (e["arguments"] if "arguments" in e else shlex.split(e["command"])) if a in ("-flto", "-fno-lto") or a.startswith("-flto=")]) for e in entries if e["file"].endswith(".c")]; core = [(f, flags) for f, flags in rows if "/arch/x86/" not in "/" + f]; bad = [f for f, flags in core if not flags or flags[-1] != "-flto=auto"]; excluded = [f for f, flags in rows if flags and flags[-1] == "-fno-lto"]; print("zlib-ng upstream no-LTO sources:", len(excluded), *excluded, sep="\n"); sys.exit("ERROR: zlib-ng core LTO check failed: " + (", ".join(bad) if bad else "no core C sources")) if bad or not core else None'; \
         echo "CPU feature configuration:"; \
         grep -E '^(ZLIB_COMPAT|WITH_OPTIM|WITH_NATIVE_INSTRUCTIONS|NATIVE_ARCH_OVERRIDE|WITH_RUNTIME_CPU_DETECTION|WITH_SSE2|WITH_SSSE3|WITH_SSE41|WITH_SSE42|WITH_PCLMULQDQ|WITH_AVX2|WITH_AVX2VNNI|WITH_AVX512|WITH_AVX512VNNI|WITH_VPCLMULQDQ|WITH_ALL_FALLBACKS|BUILD_TESTING):' build/CMakeCache.txt; \
         echo; \
@@ -875,8 +948,8 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
             echo "ZLIB_COMMIT ${ZLIB_COMMIT}"; \
             echo "API ZLIB_COMPAT"; \
             echo "CPU silvermont"; \
-            echo "PCLMULQDQ ON"; \
-            echo "RUNTIME_CPU_DETECTION OFF"; \
+            echo "PCLMULQDQ AUTO"; \
+            echo "RUNTIME_CPU_DETECTION ON"; \
             echo "LINKAGE STATIC_IN_TOR"; \
             echo "ARCHIVE libz.a"; \
             echo "CFLAGS ${ZLIB_CFLAGS} ${OPT_RECORD_FLAG}"; \
@@ -933,7 +1006,7 @@ RUN set -euo pipefail; \
     test -n "$(find "${DEST}" -type f -print -quit)"
 
 # ============================================================
-# CUSTOM XZ / LIBLZMA v5.8 stable branch, pinned post-5.8.4 commit
+# CUSTOM XZ / LIBLZMA v5.8.5
 #
 # Build static liblzma specifically for Silvermont with GCC 16 and LTO.
 # XZ uses the TESTS default unless XZ_RUN_TESTS=0/1 overrides it.
@@ -1576,11 +1649,9 @@ ARG PGO_MIN_PROFILE_COUNT=100
 
 ENV TERM=xterm
 
-# Tor-specific GCC experiment: selected -O3 path/PRE and IPA-cloning passes
-# are explicit under -O2, plus profile-guided call-chain layout.
-# Keep code-generation flags aligned with dockerfile.gen; no explicit -flto-partition is used.
+# Keep code-generation flags aligned with dockerfile.gen.
 ENV BASE_CFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -pipe -flto=auto -fno-plt -fomit-frame-pointer -Wformat -Werror=format-security -D_FORTIFY_SOURCE=3 -fstack-protector-strong -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init -fstack-clash-protection -ffunction-sections -fdata-sections -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
-ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone"
+ENV BASE_LDFLAGS="-march=silvermont -mtune=silvermont -maes -mpclmul -O2 -fsplit-paths -ftree-partial-pre -fzero-call-used-regs=used-gpr -fno-delete-null-pointer-checks -fipa-pta -fipa-cp-clone -Wl,-O1 -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections -flto=auto -L/opt/glibc/lib -L/opt/zlib/lib -L/opt/xz/lib -L/opt/zstd/lib -L/opt/libevent/lib -L/opt/tcmalloc/lib -L/opt/openssl/lib -Wl,--disable-new-dtags -Wl,-rpath,/opt/glibc/lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath,/lib/x86_64-linux-gnu -Wl,--dynamic-linker=/opt/glibc/lib/ld-linux-x86-64.so.2 -static-libgcc"
 
 # Force Tor's configure checks and build to use the custom Libevent and
 # OpenSSL. Explicit configure paths plus final linkage checks prevent an
@@ -1671,6 +1742,11 @@ COPY --from=glibc-builder \
 COPY --from=glibc-builder \
     /build-logs/glibc-failed-tests.log \
     /build-logs/glibc-failed-tests.log
+
+COPY --from=glibc-builder /build-logs/glibc-pgo-configparms.txt /build-logs/glibc-pgo-configparms.txt
+COPY --from=glibc-builder /build-logs/glibc-pgo-smoke.log /build-logs/glibc-pgo-smoke.log
+COPY --from=glibc-builder /build-logs/glibc-opt-records.tar.gz /build-logs/glibc-opt-records.tar.gz
+COPY --from=glibc-builder /build-logs/glibc-opt-record-summary.txt /build-logs/glibc-opt-record-summary.txt
 
 COPY --from=zlib-builder \
     /build-logs/zlib-build.log \
@@ -1797,7 +1873,6 @@ RUN LOG="/build-logs/tor-source.log"; \
         echo 'Relay EXTEND dual-stack policy: prefer IPv6 (IPV6_CONNECTION_ONE_IN_N=1)'; \
         ACTUAL_COMMIT="$(git rev-parse HEAD)"; \
         echo "Requested ref : ${TOR_REF}"; \
-        echo "Expected SHA  : ${TOR_COMMIT}"; \
         echo "Actual commit : ${ACTUAL_COMMIT}"; \
         echo; \
         echo "Commit timestamp:"; \
@@ -1946,7 +2021,6 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
             cd /build-tor-tests; \
             git reset --hard HEAD; \
             git clean -fdx; \
-            grep '^AC_INIT' configure.ac; \
             if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then \
                 if [ "$(grep -Ec '^[[:space:]]*TOR_CHECK_LDFLAGS\(-rdynamic\)[[:space:]]*$' configure.ac || true)" != 1 ]; then \
                     echo "ERROR: expected exactly one Tor -rdynamic configure check"; exit 1; \
@@ -2296,7 +2370,6 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         echo "============================================================"; \
         echo "TOR PGO BUILD"; \
         echo "============================================================"; \
-        echo "TOR_REF                   = ${TOR_REF}"; \
         echo "TOR_COMMIT                = ${TOR_COMMIT}"; \
         echo "GCC                       = $(gcc --version | sed -n '1p')"; \
         echo "PGO_RAW_DIR               = ${PGO_RAW_DIR}"; \
@@ -2511,7 +2584,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         echo "Custom OpenSSL version:"; \
         OPENSSL_ACTUAL="$(sed -n '1s/^OpenSSL[[:space:]]\+//p' /opt/openssl/BUILD-INFO)"; \
         echo "${OPENSSL_ACTUAL}"; \
-        case "${OPENSSL_ACTUAL}" in 4.2.*) ;; *) echo "ERROR: expected OpenSSL 4.2.x from ${OPENSSL_REF}, got ${OPENSSL_ACTUAL}" >&2; exit 1 ;; esac; \
+        case "${OPENSSL_ACTUAL}" in 4.1.*) ;; *) echo "ERROR: expected OpenSSL 4.1.x from ${OPENSSL_REF}, got ${OPENSSL_ACTUAL}" >&2; exit 1 ;; esac; \
         echo; \
         echo "Tor version and linked OpenSSL:"; \
         TOR_VERSION_OUTPUT="$(env -u LD_LIBRARY_PATH /usr/local/bin/tor --version)"; \
@@ -2667,7 +2740,7 @@ RUN LOG="/build-logs/gcov-summary.txt"; \
         exit "${RC}"; \
     fi
 
-# ============================================================
+# ==========================================
 # WEBTUNNEL SOURCE
 # ============================================================
 
@@ -3517,7 +3590,6 @@ RUN echo '#!/usr/bin/env bash' > /usr/local/bin/start-tor.sh && \
     echo '    done < <(env | grep "^WEBTUNNELV_" || true)' >> /usr/local/bin/start-tor.sh && \
     echo 'fi' >> /usr/local/bin/start-tor.sh && \
     echo 'exec tor -f /etc/tor/torrc' >> /usr/local/bin/start-tor.sh
-
 
 RUN chmod +x /usr/local/bin/start-tor.sh
 

@@ -162,7 +162,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
         # algorithm, dynamic-loading, console-UI and async-offload support. \
         OPENSSL_TOR_TRIM_ARGS=( \
             no-apps no-cmp no-cms no-comp no-ct no-dgram no-dso no-http no-ocsp no-psk \
-            no-rfc3779 no-srp no-srtp no-thread-pool no-ts no-tls-deprecated-ec \
+            no-quic no-rfc3779 no-srp no-srtp no-thread-pool no-ts no-tls-deprecated-ec \
             no-tls1 no-tls1_1 no-tls1-method no-tls1_1-method no-tls1_2-method \
             no-dtls1-method no-dtls1_2-method \
             no-ascon128 no-argon2 no-aria no-bf no-blake2 no-camellia no-cast no-cmac \
@@ -252,7 +252,7 @@ RUN RUN_TESTS="${OPENSSL_RUN_TESTS:-${TESTS}}"; \
             echo "LINKAGE STATIC_IN_TOR"; \
             echo "PGO_MODE ${PGO_MODE}"; \
             echo "ARCHIVES libssl.a libcrypto.a"; \
-            echo "DISABLED_CONFIG no-apps no-dso no-thread-pool no-tls1_2-method no-turboshake"; \
+            echo "DISABLED_CONFIG no-apps no-dso no-thread-pool no-tls1_2-method no-quic no-turboshake"; \
             echo "OPENSSL_TESTS disabled_by_no-apps"; \
             echo "AUTO_VAR_INIT_FLAGS -ftrivial-auto-var-init=zero -Wtrivial-auto-var-init"; \
             echo "AUTO_VAR_INIT_WERROR ${AUTO_VAR_INIT_WERROR_STATE}"; \
@@ -806,7 +806,7 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
         echo "CUSTOM ZLIB-NG BUILD (ZLIB_COMPAT)"; \
         echo "============================================================"; \
         echo "Ref     : ${ZLIB_REF}"; \
-        echo "Target  : x86_64 / Silvermont, SSSE3, SSE4.2, PCLMULQDQ"; \
+        echo "Target  : x86_64 / Silvermont, runtime CPU detection"; \
         echo "Prefix  : ${ZLIB_PREFIX}"; \
         echo "CFLAGS  : ${EFFECTIVE_ZLIB_CFLAGS}"; \
         echo "LDFLAGS : ${ZLIB_LDFLAGS}"; \
@@ -838,25 +838,15 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
             -DBUILD_SHARED_LIBS=OFF \
             -DZLIB_COMPAT=ON \
             -DWITH_OPTIM=ON \
-            -DWITH_NATIVE_INSTRUCTIONS=ON \
-            -DNATIVE_ARCH_OVERRIDE="-march=silvermont -maes -mpclmul" \
-            -DWITH_RUNTIME_CPU_DETECTION=OFF \
-            -DWITH_SSSE3=ON \
-            -DWITH_SSE41=ON \
-            -DWITH_SSE42=ON \
-            -DWITH_PCLMULQDQ=ON \
-            -DWITH_AVX2=OFF \
-            -DWITH_AVX512=OFF \
-            -DWITH_AVX512VNNI=OFF \
-            -DWITH_VPCLMULQDQ=OFF \
+            -DWITH_NATIVE_INSTRUCTIONS=OFF \
+            -DWITH_RUNTIME_CPU_DETECTION=ON \
             -DBUILD_TESTING="${ZLIB_BUILD_TESTING}" \
             -DWITH_GTEST=OFF \
             -DINSTALL_UTILS=OFF; \
         echo; \
         test -s build/compile_commands.json; \
-        if grep -q -- '-fno-lto' build/compile_commands.json; then \
-            echo "ERROR: zlib-ng compile commands still contain -fno-lto" >&2; exit 1; \
-        fi; \
+        # Preserve upstream no-LTO isolation for runtime-dispatched x86 sources. \
+        python3 -c 'import json, shlex, sys; entries = json.load(open("build/compile_commands.json")); rows = [(e["file"], [a for a in (e["arguments"] if "arguments" in e else shlex.split(e["command"])) if a in ("-flto", "-fno-lto") or a.startswith("-flto=")]) for e in entries if e["file"].endswith(".c")]; core = [(f, flags) for f, flags in rows if "/arch/x86/" not in "/" + f]; bad = [f for f, flags in core if not flags or flags[-1] != "-flto=auto"]; excluded = [f for f, flags in rows if flags and flags[-1] == "-fno-lto"]; print("zlib-ng upstream no-LTO sources:", len(excluded), *excluded, sep="\n"); sys.exit("ERROR: zlib-ng core LTO check failed: " + (", ".join(bad) if bad else "no core C sources")) if bad or not core else None'; \
         echo "CPU feature configuration:"; \
         grep -E '^(ZLIB_COMPAT|WITH_OPTIM|WITH_NATIVE_INSTRUCTIONS|NATIVE_ARCH_OVERRIDE|WITH_RUNTIME_CPU_DETECTION|WITH_SSE2|WITH_SSSE3|WITH_SSE41|WITH_SSE42|WITH_PCLMULQDQ|WITH_AVX2|WITH_AVX2VNNI|WITH_AVX512|WITH_AVX512VNNI|WITH_VPCLMULQDQ|WITH_ALL_FALLBACKS|BUILD_TESTING):' build/CMakeCache.txt; \
         echo; \
@@ -902,8 +892,8 @@ RUN RUN_TESTS="${ZLIB_RUN_TESTS:-${TESTS}}"; \
             echo "ZLIB_COMMIT ${ZLIB_COMMIT}"; \
             echo "API ZLIB_COMPAT"; \
             echo "CPU silvermont"; \
-            echo "PCLMULQDQ ON"; \
-            echo "RUNTIME_CPU_DETECTION OFF"; \
+            echo "PCLMULQDQ AUTO"; \
+            echo "RUNTIME_CPU_DETECTION ON"; \
             echo "LINKAGE STATIC_IN_TOR"; \
             echo "ARCHIVE libz.a"; \
             echo "CFLAGS ${EFFECTIVE_ZLIB_CFLAGS}"; \

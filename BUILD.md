@@ -84,10 +84,10 @@ The resulting `silvermont:stable` image is available locally. Follow the [Silver
 | Dockerfile | Build context inputs |
 |---|---|
 | `Dockerfile.alpha.test` | `alpha/pgo/` (including `build-glibc/`), `alpha/webtunnel_merged.pprof` |
-| `Dockerfile.beta.test` | `beta/pgo/`, `beta/webtunnel_merged.pprof` |
+| `Dockerfile.beta.test` | `beta/pgo/` (including `build-glibc/`), `beta/webtunnel_merged.pprof` |
 | `Dockerfile.silvermont.stable` | `silvermont/pgo/build-tor/` (Tor-only GCC PGO; Go PGO is disabled) |
 
-Sanitized Tor profiles for Silvermont are available in [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip). Sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Supply profiles compatible with the source revisions and compiler configuration. The stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha also requires matching selective glibc profiles from Alpha gen. Do not copy Alpha-only glibc profiles into the Beta or Silvermont build context.
+Sanitized Tor profiles for Silvermont are available in [silvermont/silvermontPGO.zip](silvermont/silvermontPGO.zip). Sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Supply profiles compatible with the source revisions and compiler configuration. The stable workflow checks for 376 Tor profile files; this is the expected count in the supplied workflow and may need to change with the Tor source. The instrumented builds are defined by `Dockerfile.alpha.gen` and `Dockerfile.beta.gen`. Alpha and Beta require matching selective glibc profiles from their respective gen builds. Do not substitute Alpha profiles for Beta profiles or use full-PGO glibc profiles in Silvermont.
 
 To prepare the public Silvermont profiles, extract the archive from the repository root:
 
@@ -240,19 +240,19 @@ The extended audit preserves ordered explicit ISA, optimization and linker optio
 Source references can be overridden at build time.
 Defaults depend on the Dockerfile variant.
 
-| Argument | Alpha/Beta full PGO | Silvermont |
-|---|---|---|
-| `OPENSSL_REF` | `master` | `latest-stable` |
-| `LIBEVENT_REF` | `master` | `latest-stable` |
-| `GLIBC_REF` | `master` | `latest-stable-branch` |
-| `ZLIB_REF` | `develop` | `latest-stable` |
-| `XZ_REF` | `master` | `latest-stable` |
-| `ZSTD_REF` | `dev` | `latest-stable` |
-| `GPERFTOOLS_REF` | `master` | `latest-stable` |
-| `TOR_REF` | Alpha: `main`; Beta: `maint-0.4.9` | `maint-0.4.9` |
-| `WEBTUNNEL_COMMIT` | Alpha: `main`; Beta: `v0.0.7` | `latest-stable` |
+| Argument | Alpha | Beta | Silvermont |
+|---|---|---|---|
+| `OPENSSL_REF` | `master` | `openssl-4.1.1` | `latest-stable` |
+| `LIBEVENT_REF` | `master` | `release-2.1.13-stable` | `latest-stable` |
+| `GLIBC_REF` | `master` | `release/2.44/master` | `latest-stable-branch` |
+| `ZLIB_REF` | `develop` | `2.3.3` | `latest-stable` |
+| `XZ_REF` | `master` | `v5.8.5` | `latest-stable` |
+| `ZSTD_REF` | `dev` | `v1.6.0` | `latest-stable` |
+| `GPERFTOOLS_REF` | `master` | `gperftools-2.19.3` | `latest-stable` |
+| `TOR_REF` | `main` | `maint-0.4.9` | `maint-0.4.9` |
+| `WEBTUNNEL_COMMIT` | `main` | `v0.0.7` | `latest-stable` |
 
-Silvermont selects the highest stable release tag for all custom libraries and WebTunnel except glibc, which follows the maintained branch of the latest released series. XZ development series and prerelease tags are excluded. Use `--no-cache` to refresh source selection. Explicit overrides must be release tags or, for glibc, a release branch.
+Silvermont selects the highest stable release tag for all custom libraries and WebTunnel except glibc, which follows the maintained branch of the latest released series. XZ development series and prerelease tags are excluded. Use `--no-cache` to refresh source selection. Explicit overrides must be release tags or, for glibc, a release branch. Beta pins the resolved library and Tor commits from the 2026-12-20 Silvermont build; it does not automatically follow newer stable releases.
 
 The following arguments select source revisions where supported:
 
@@ -284,7 +284,9 @@ Debian system utilities retain their native runtime libraries.
 
 OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd and tcmalloc
 are statically linked into Tor.
-The build validates library provenance and runtime linkage. Alpha applies experimental selective PGO to glibc network and math PIC objects; glibc remains dynamically linked and outside the final Tor LTO link. Beta and Silvermont retain non-PGO glibc.
+The build validates library provenance and runtime linkage. Alpha and Beta apply experimental selective PGO to glibc network, time, string, sorting and math PIC objects; glibc remains dynamically linked and outside the final Tor LTO link. Silvermont retains non-PGO glibc.
+
+Alpha and Beta zlib-ng uses `WITH_OPTIM=ON`, `WITH_NATIVE_INSTRUCTIONS=OFF` and `WITH_RUNTIME_CPU_DETECTION=ON`. Upstream selects the available SIMD implementations at runtime; GCC retains the configured Silvermont target and PGO optimizes the observed paths. Upstream `-fno-lto` exceptions for x86 SIMD objects are retained, while core C objects require LTO. Silvermont retains its previous fixed SIMD configuration. All variants explicitly disable OpenSSL QUIC.
 
 ## OCI image metadata
 

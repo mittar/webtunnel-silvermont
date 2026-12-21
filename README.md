@@ -10,7 +10,7 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 | Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.test` |
 | Silvermont | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.silvermont.stable` |
 
-Alpha tracks the Tor development branch; Beta uses the Tor 0.4.9 maintenance branch. Silvermont is the recommended variant and uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
+Alpha tracks development sources. Beta uses the Alpha full-PGO build configuration with stable source revisions pinned to the Silvermont build of 2026-12-20. Silvermont is the recommended variant and uses a conservative library and optimization configuration with Tor-only GCC PGO. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
 
 ## Deployment
 
@@ -54,7 +54,8 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - Hardware-accelerated cryptography using AES-NI and PCLMULQDQ for AES and AES-GCM workloads.
 - GCC profile-guided optimization (PGO) and link-time optimization (LTO).
 - Custom builds of OpenSSL, Libevent, zlib-ng, XZ/liblzma, Zstd, gperftools/TCMalloc and glibc.
-- Experimental selective glibc PGO in Alpha for network, time, string, sorting and math PIC objects; Beta and Silvermont retain uninstrumented glibc.
+- Experimental selective glibc PGO in Alpha and Beta for network, time, string, sorting and math PIC objects; Silvermont retains uninstrumented glibc.
+- Alpha and Beta restore zlib-ng runtime CPU detection and upstream SIMD selection; GCC PGO optimizes the observed workload rather than requiring a manually restricted ISA list. OpenSSL QUIC is explicitly disabled in all variants.
 - Separate instrumented Alpha and Beta builds for generating profiles.
 - Build diagnostics, validation, optional compiler/linker audits and optimization records.
 - Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`), Tor growth limits (`INLINE_UNIT_GROWTH=24`, `IPA_CP_UNIT_GROWTH=6`) and opt-in final-build LTO locality (`LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=160`). Growth and locality options are not available in gen.
