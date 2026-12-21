@@ -45,7 +45,7 @@ Expected profile count: `1183`.
 
 ### 4. Build and test the Silvermont image
 
-Perform a full rebuild with testing enabled and strict PGO compatibility checks:
+Perform a full rebuild with Tor self-tests enabled and strict PGO compatibility checks:
 
 ```powershell
 docker buildx build `
@@ -56,15 +56,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg LOCALITY=0 `
-  --build-arg LOCALITY_SIZE_CUTOFF=16 `
-  --build-arg INLINE_UNIT_GROWTH=24 `
-  --build-arg IPA_CP_UNIT_GROWTH=6 `
-  --build-arg PGO_OPT_RECORD=0 `
-  --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 `
   -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
@@ -83,7 +75,7 @@ docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
 ```
 
-Review the exported build logs for test results and PGO compatibility diagnostics.
+Review the exported build logs for test results and PGO compatibility diagnostics. For extended optimization diagnostics, add `--build-arg PGO_OPT_RECORD=1` to the build command. This increases the size of the embedded build logs and the resulting image.
 
 The resulting `silvermont:stable` image is available locally. Follow the [Silvermont](#silvermont) section for tagging and exporting the image.
 
@@ -114,7 +106,7 @@ Expand-Archive -LiteralPath .\beta\betaPGO.zip -DestinationPath .
 
 Keep the profile directories clean and do not mix existing profiles with a new set.
 
-Run all build commands below from the repository root with context `.`. ZIP archives are excluded by `.dockerignore`; Docker uses the extracted profiles. For strict GCC coverage mismatch checks use `NO_MISMATCH=0`.
+Run all build commands below from the repository root with context `.`. ZIP archives are excluded by `.dockerignore`; Docker uses the extracted profiles. Strict GCC coverage mismatch checks are enabled by default (`NO_MISMATCH=0`).
 
 ## Build options
 
@@ -173,7 +165,6 @@ Disable all optional tests:
 Run only the Tor test suite:
 
 ```powershell
---build-arg TESTS=0 `
 --build-arg TOR_RUN_TESTS=1
 ```
 
@@ -227,7 +218,7 @@ Tor memory hardening is enabled by default. It adds `-fsanitize=bounds,object-si
 `NO_MISMATCH=1` does not repair incompatible profiles.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
 
-For the supplied public Silvermont archive, use `PGO_EXPECTED_PROFILE_COUNT=1183`.
+The supplied public Silvermont archive contains 1,183 GCC profile files. The default automatic count mode is sufficient; optionally set `PGO_EXPECTED_PROFILE_COUNT=1183` to enforce that exact count.
 
 The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching full-PGO gen and profile-use logs for all three variants with `stats.py` as described in [PGO.md](PGO.md). Production logs are supported; optimizer and final-LTO diagnostics are analyzed when available.
 
@@ -280,6 +271,23 @@ Changing source revisions may require collecting new compatible PGO profiles.
 All variants verify the downloaded or cached Go toolchain archive against the official SHA256 checksum before extraction.
 
 Additional metadata arguments are documented in the following OCI image metadata section.
+
+## Build your own image for your CPU
+
+The Dockerfiles can be adapted to other, more powerful x86-64 CPUs. In the matching gen and profile-use Dockerfiles, replace all occurrences of `-march=silvermont` and `-mtune=silvermont` with the target CPU architecture.
+
+| CPU family | `-march` and `-mtune` |
+|---|---|
+| Intel Atom Goldmont / Goldmont Plus | `goldmont` / `goldmont-plus` |
+| Intel Atom Tremont | `tremont` |
+| Intel Core Haswell / Skylake | `haswell` / `skylake` |
+| Intel Core Alder Lake / Raptor Lake | `alderlake` |
+| AMD Zen / Zen 2 | `znver1` / `znver2` |
+| AMD Zen 3 / Zen 4 / Zen 5 | `znver3` / `znver4` / `znver5` |
+
+See the [GCC x86 options](https://gcc.gnu.org/onlinedocs/gcc/x86-Options.html) for more targets. Select the deployment CPU, not the build host. Both must support the instructions used when executing the generated binaries. AES-NI and PCLMULQDQ remain required. WebTunnel defaults to `GOAMD64=v2`; higher levels are optional if supported. Update CPU-specific diagnostics and image metadata accordingly.
+
+Do not assume the published Silvermont profiles remain compatible or optimal for other CPUs, as different instruction sets can activate different code paths. Collect fresh GCC and Go PGO profiles on the target CPU and follow [PGO.md](PGO.md) to build and validate the matching image. Other CPU targets have not been validated by this project.
 
 ## Runtime library isolation
 
@@ -356,10 +364,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg PGO_OPT_RECORD=0 `
   -t alpha:test `
   -f Dockerfile.alpha.test .
 ```
@@ -373,10 +378,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg PGO_OPT_RECORD=0 `
   -t alpha:test `
   -f Dockerfile.alpha.test .
 ```
@@ -406,10 +408,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg PGO_OPT_RECORD=0 `
   -t beta:test `
   -f Dockerfile.beta.test .
 ```
@@ -423,10 +422,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg PGO_OPT_RECORD=0 `
   -t beta:test `
   -f Dockerfile.beta.test .
 ```
@@ -456,15 +452,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg LOCALITY=0 `
-  --build-arg LOCALITY_SIZE_CUTOFF=16 `
-  --build-arg INLINE_UNIT_GROWTH=24 `
-  --build-arg IPA_CP_UNIT_GROWTH=6 `
-  --build-arg PGO_OPT_RECORD=0 `
-  --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 `
   -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```
@@ -478,15 +466,7 @@ docker buildx build `
   --load `
   --provenance=false `
   --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
-  --build-arg TESTS=0 `
   --build-arg TOR_RUN_TESTS=1 `
-  --build-arg NO_MISMATCH=0 `
-  --build-arg LOCALITY=0 `
-  --build-arg LOCALITY_SIZE_CUTOFF=16 `
-  --build-arg INLINE_UNIT_GROWTH=24 `
-  --build-arg IPA_CP_UNIT_GROWTH=6 `
-  --build-arg PGO_OPT_RECORD=0 `
-  --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 `
   -t silvermont:stable `
   -f Dockerfile.silvermont.stable .
 ```

@@ -17,7 +17,15 @@ Beta and Silvermont use the same pinned stable sources. All variants use upstrea
 ### Alpha gen
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 -t alpha:gen -f Dockerfile.alpha.gen .
+docker buildx build `
+  --network=host `
+  --target runtime `
+  --load `
+  --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
+  --build-arg PGO_GCOV_NOTES=1 `
+  -t alpha:gen `
+  -f Dockerfile.alpha.gen .
 docker run --rm --entrypoint /usr/bin/tor alpha:gen --version
 docker save alpha:gen -o alpha_gen.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:gen -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-gen-build-logs.zip'
@@ -26,7 +34,15 @@ docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:gen -c 'cp /buil
 ### Beta gen
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 -t beta:gen -f Dockerfile.beta.gen .
+docker buildx build `
+  --network=host `
+  --target runtime `
+  --load `
+  --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
+  --build-arg PGO_GCOV_NOTES=1 `
+  -t beta:gen `
+  -f Dockerfile.beta.gen .
 docker run --rm --entrypoint /usr/bin/tor beta:gen --version
 docker save beta:gen -o beta_gen.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:gen -c 'cp /build-logs/pgo-build-logs.zip /out/beta-gen-build-logs.zip'
@@ -35,7 +51,15 @@ docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:gen -c 'cp /build
 ### Silvermont gen
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg PGO_GCOV_NOTES=1 -t silvermont:gen -f Dockerfile.silvermont.gen .
+docker buildx build `
+  --network=host `
+  --target runtime `
+  --load `
+  --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
+  --build-arg PGO_GCOV_NOTES=1 `
+  -t silvermont:gen `
+  -f Dockerfile.silvermont.gen .
 docker run --rm --entrypoint /usr/bin/tor silvermont:gen --version
 docker save silvermont:gen -o silvermont_gen.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:gen -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-gen-build-logs.zip'
@@ -215,7 +239,16 @@ For an experimental locality comparison, repeat the profile-use build with `--bu
 ### Alpha
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 -t alpha:test -f Dockerfile.alpha.test .
+docker buildx build `
+  --network=host `
+  --target runtime `
+  --load `
+  --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
+  --build-arg NO_MISMATCH=1 `
+  --build-arg PGO_OPT_RECORD=1 `
+  -t alpha:test `
+  -f Dockerfile.alpha.test .
 docker run --rm --entrypoint /usr/bin/tor alpha:test --version
 docker save alpha:test -o alpha_test.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:test -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-test-build-logs.zip'
@@ -225,7 +258,16 @@ Expand-Archive -LiteralPath .\alpha-test-build-logs.zip -DestinationPath .\alpha
 ### Beta
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=1 --build-arg PGO_OPT_RECORD=1 -t beta:test -f Dockerfile.beta.test .
+docker buildx build `
+  --network=host `
+  --target runtime `
+  --load `
+  --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
+  --build-arg NO_MISMATCH=1 `
+  --build-arg PGO_OPT_RECORD=1 `
+  -t beta:test `
+  -f Dockerfile.beta.test .
 docker run --rm --entrypoint /usr/bin/tor beta:test --version
 docker save beta:test -o beta_test.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:test -c 'cp /build-logs/pgo-build-logs.zip /out/beta-test-build-logs.zip'
@@ -235,7 +277,15 @@ Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-t
 ### Silvermont
 
 ```powershell
-docker buildx build --network=host --target runtime --load --build-arg TESTS=0 --build-arg NO_MISMATCH=0 --build-arg LOCALITY=0 --build-arg LOCALITY_SIZE_CUTOFF=16 --build-arg INLINE_UNIT_GROWTH=24 --build-arg IPA_CP_UNIT_GROWTH=6 --build-arg PGO_EXPECTED_PROFILE_COUNT=1183 --build-arg PGO_OPT_RECORD=1 -t silvermont:stable -f Dockerfile.silvermont.stable .
+docker buildx build `
+  --network=host `
+  --target runtime `
+  --load `
+  --provenance=false `
+  --build-arg "BUILD_REVISION=$(git rev-parse HEAD)" `
+  --build-arg PGO_OPT_RECORD=1 `
+  -t silvermont:stable `
+  -f Dockerfile.silvermont.stable .
 docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
 docker save silvermont:stable -o silvermont_stable.tar
 docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
@@ -261,7 +311,7 @@ py -3 scripts/stats.py --test beta/beta-test-build-logs.zip --gen beta/beta-gen-
 py -3 stats.py beta
 ```
 
-Without `--test`, `stats.py` selects `alpha-test-build-logs.zip`, `beta-test-build-logs.zip` or `silvermont-stable-build-logs.zip` (also accepts `silvermont-test-build-logs.zip`) in the working directory or matching variant subdirectory. If multiple variants are available, specify `alpha`, `beta`, `silvermont`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. Do not combine an explicit variant with `--test`. Conflicting variant names in explicit inputs are rejected. Multiple matching test or gen ZIPs require explicit `--test` or `--gen`, respectively. test and gen inputs must be ZIP files; `--pgo` accepts a directory or ZIP. Missing automatic gen/GCDA inputs or gen notes skip GCOV analysis with a warning in the console and summary. Production test logs without optimizer records remain usable; unavailable diagnostics are reported separately. Preserve analytical build logs before rebuilding with `PGO_OPT_RECORD=0`, as the production workflow uses the same archive names.
+Without `--test`, `stats.py` selects `alpha-test-build-logs.zip`, `beta-test-build-logs.zip` or `silvermont-stable-build-logs.zip` (also accepts `silvermont-test-build-logs.zip`) in the working directory or matching variant subdirectory. If multiple variants are available, specify `alpha`, `beta`, `silvermont`, `--instance`, or infer the variant from a named `--test` or `--gen` ZIP. Do not combine an explicit variant with `--test`. Conflicting variant names in explicit inputs are rejected. Multiple matching test or gen ZIPs require explicit `--test` or `--gen`, respectively. test and gen inputs must be ZIP files; `--pgo` accepts a directory or ZIP. Missing automatic gen/GCDA inputs or gen notes skip GCOV analysis with a warning in the console and summary. Production test logs without optimizer records remain usable; unavailable diagnostics are reported separately. Preserve analytical build logs before rebuilding without the extended diagnostics (`PGO_OPT_RECORD=0` by default), as the production workflow uses the same archive names.
 
 Check individual compiler logs and PGO statistics as well as the Tor completion marker `TOR PGO BUILD COMPLETED SUCCESSFULLY`. Review true coverage mismatches separately from source-location or diagnostic changes, and distinguish unused/test-only missing profiles from missing profiles in important runtime objects. A successful build alone is not proof of good PGO coverage. Inspect IPA, inlining, LTO and optimization-record output where available. Confirm that the analysis and intended release use the same compatible input profiles, source revisions and relevant compiler options.
 
@@ -269,7 +319,7 @@ gen builds with `PGO_GCOV_NOTES=1` and analytical builds with `PGO_OPT_RECORD=1`
 
 ## 9. Production release
 
-After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Silvermont production builds. Production commands set `PGO_OPT_RECORD=0` and `TOR_RUN_TESTS=1`. Silvermont imports the full `silvermont/pgo/` profile tree and `silvermont/webtunnel_merged.pprof`; the current release workflow expects 1,183 GCC profile files and uses growth limits 24/6 with experimental locality disabled (`LOCALITY=0`, optional cutoff 16).
+After successful analysis, follow [BUILD.md](BUILD.md) for Alpha, Beta and Silvermont production builds. Production commands set `TOR_RUN_TESTS=1` and retain the default `PGO_OPT_RECORD=0`. Silvermont imports the full `silvermont/pgo/` profile tree and `silvermont/webtunnel_merged.pprof`; the current release workflow expects 1,183 GCC profile files and uses growth limits 24/6 with experimental locality disabled (`LOCALITY=0`, optional cutoff 16).
 
 Preserve build logs, source and toolchain metadata, profile provenance and test results for later comparison. Keep original production profiles and host-specific deployment data private.
 
