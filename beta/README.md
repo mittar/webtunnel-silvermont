@@ -2,17 +2,18 @@
 
 Archive: [betaPGO.zip](betaPGO.zip)
 
-## Validated source revisions
+## Target source revisions
 
 | Component | Version | Commit |
 |---|---|---|
 | Tor | 0.4.9.18 | `f4b87fa3a9c74c3e3aacc0dec8aae4be35445130` |
-| OpenSSL | 4.2.0-dev | `9f08dad1be856454f2f0efa69ea1defeea26d00f` |
-| Libevent | 2.2.2-alpha | `d7e23b675629eab2fa8d3caa330c088209fee6f9` |
-| zlib-ng | 2.3.90 | `7e623fbf6d6f837afd247b7f2836d95edcacabd8` |
-| XZ | 5.8.5 | `59fe283691c0d18793e3aad43cdf45ea700a3972` |
-| Zstd | 1.6.0 | `6b69fd7c7df1e3568d25217e1f1ca14e128c5718` |
-| gperftools | 2.19.3 | `a7d7585905ccf91629029ff123ea5716e5fc1f1a` |
+| OpenSSL | 4.1.1 | `e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39` |
+| Libevent | 2.1.13-stable | `79ddfb460847999b807cba76d04e73891f29c6ee` |
+| glibc | 2.44 | `ee48e27846ae649d15d995b2acd74449ee697138` |
+| zlib-ng | 2.3.3 | `12731092979c6d07f42da27da673a9f6c7b13586` |
+| XZ | 5.8.5 | `4ff438ec456af147cd881dc2e168c7d555ef5b51` |
+| Zstd | 1.6.0 | `916e8e70b33317d469a41ee837e47317807815c8` |
+| gperftools | 2.19.3 | `f21715726a385adba7ce3a9db2df6e18b5b6bc5c` |
 | WebTunnel | 0.0.7 | `11334a222c1beeb45759d436b7aef963a10600b2` |
 
 ## Profile metadata
@@ -20,10 +21,10 @@ Archive: [betaPGO.zip](betaPGO.zip)
 - CPU target: Silvermont
 - GCC: 16.2.0-9
 - Go: 1.27.5
-- GCDA files: 1125
+- GCDA files: 1183
 - Go CPU profiles: 1 merged pprof
-- Selective glibc PGO: disabled
-- GCC coverage mismatches: 0
-- Validated: 2026-12-20
+- Selective glibc PGO: enabled (48 GCDA files)
+- GCC coverage mismatches: not recorded for this archive
+- Archive updated: 2026-12-21
 
-These are validated target revisions, not a complete history of the original profile collection.
+These are target revisions, not a complete history of the original profile collection.
