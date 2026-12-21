@@ -138,8 +138,27 @@ if ($variant -cnotmatch '\.gen$') {
             $cutoffMatch.Groups[1].Value
         } | Select-Object -Unique)
         if ($cutoffValues.Count -gt 1) { throw 'Conflicting LOCALITY_SIZE_CUTOFF settings. Image unchanged.' }
-        if ($cutoffValues.Count -eq 1) {
-            if (-not $on) { throw 'LOCALITY_SIZE_CUTOFF recorded without LOCALITY. Image unchanged.' }
+        $cloningFlags = @([regex]::Matches($linkFlags[0], '(?:^|\s)--param=lto-partition-locality-cloning(?:=\S*)?(?=\s|$)') | ForEach-Object { $_.Value.Trim() })
+        $cloningValues = @($cloningFlags | ForEach-Object {
+            $cloningMatch = [regex]::Match($_, '^--param=lto-partition-locality-cloning=(no|non_interposable|maximal)$')
+            if (-not $cloningMatch.Success) { throw 'Invalid locality cloning setting. Image unchanged.' }
+            $cloningMatch.Groups[1].Value
+        } | Select-Object -Unique)
+        if ($cloningValues.Count -gt 1) { throw 'Conflicting locality cloning settings. Image unchanged.' }
+        if (-not $on -and ($cutoffValues.Count -gt 0 -or $cloningValues.Count -gt 0)) {
+            throw 'Locality parameters recorded without LOCALITY. Image unchanged.'
+        }
+        if ($cloningValues.Count -eq 1) {
+            $sourceLabels['io.github.mittar.tor.locality.cloning'] = $cloningValues[0]
+        }
+        if ($cloningValues.Count -eq 1 -and $cloningValues[0] -ceq 'no') {
+            # Dockerfile cutoff 0 is represented by cloning=no and GCC cutoff 1.
+            if ($cutoffValues.Count -ne 1 -or $cutoffValues[0] -cne '1') {
+                throw 'Expected GCC locality size cutoff 1 with cloning=no. Image unchanged.'
+            }
+            $sourceLabels['io.github.mittar.tor.locality.size.cutoff'] = '0'
+        }
+        elseif ($cutoffValues.Count -eq 1) {
             $sourceLabels['io.github.mittar.tor.locality.size.cutoff'] = $cutoffValues[0]
         }
         elseif ($on) { Write-Warning 'LOCALITY_SIZE_CUTOFF was not recorded.' }
@@ -199,7 +218,7 @@ foreach ($key in $sourceLabels.Keys) { $labels[$key] = $sourceLabels[$key] }
 # Preserve existing labels except the extra metadata added by the previous script.
 $wanted = [ordered]@{}
 foreach ($property in $oldLabels.PSObject.Properties) {
-    if ($property.Name -ceq 'io.github.mittar.tor.locality.size.cutoff' -and -not $labels.Contains($property.Name)) { continue }
+    if ($property.Name -cin @('io.github.mittar.tor.locality.size.cutoff', 'io.github.mittar.tor.locality.cloning') -and -not $labels.Contains($property.Name)) { continue }
     if ($property.Name -match '^io\.github\.mittar\.(?:build\.arg\.|tests\.|tor\.(?:cflags|ldflags|build\.jobs\.effective)$|build\.logs\.sha256$|libgcc\.|[a-z0-9-]+\.source\.ref$)') { continue }
     $wanted[$property.Name] = [string]$property.Value
 }

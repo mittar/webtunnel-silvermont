@@ -20,6 +20,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-21 | COMMON / BUILD / METADATA | implemented | Added `LOCALITY_SIZE_CUTOFF=0` to enable LTO locality reordering without locality cloning. Updated build validation, OCI labels and documentation. Validated on Beta with 1,183 GCDA profiles, zero coverage mismatches and zero locality clones. Defaults remain unchanged. |
 | 2026-12-21 | COMMON / BUILD / DOCS | implemented | Centralized Tor and WebTunnel source arguments in all six Dockerfiles. Reduced the optional LTO locality cloning cutoff from 160 to 16. Locality remains disabled by default. All six builds passed runtime validation; zero GCC coverage mismatches across all three local profile-use builds. Full test suites and active cutoff 16 were not exercised. |
 | 2026-12-21 | Silvermont / BUILD / PGO / TOOLS | implemented | Rebased Silvermont on Beta full PGO with pinned stable sources, selective glibc PGO and Go PGO. Added Silvermont gen (pprof port 6055), stats.py support and updated build inputs and documentation. |
 | 2026-12-21 | Alpha / Beta / BUILD / PGO | implemented | Rebased Beta on Alpha full PGO with stable source pins from Silvermont (2026-12-20), including selective glibc PGO. Restored zlib-ng runtime CPU detection and upstream SIMD selection in Alpha/Beta; explicitly disabled OpenSSL QUIC. |

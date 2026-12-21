@@ -157,7 +157,8 @@ It updates the following labels:
 - `io.github.mittar.go.version`
 - Resolved source commit labels (`io.github.mittar.*.commit`) for OpenSSL, Libevent, glibc, zlib-ng, XZ, Zstd, gperftools and WebTunnel.
 - `io.github.mittar.tor.memory.hardening` and `io.github.mittar.tor.locality` when applicable.
-- `io.github.mittar.tor.inline.unit.growth` and `io.github.mittar.tor.ipa.cp.unit.growth` from recorded growth limits; `io.github.mittar.tor.locality.size.cutoff` from recorded linker flags when locality is enabled. Missing records in older builds are not replaced with assumed defaults.
+- `io.github.mittar.tor.inline.unit.growth` and `io.github.mittar.tor.ipa.cp.unit.growth` from recorded growth limits; `io.github.mittar.tor.locality.size.cutoff` from recorded linker flags when locality is enabled.
+- `io.github.mittar.tor.locality.cloning` from explicit recorded GCC cloning flags (`no`, `non_interposable`, or `maximal`). The combination `cloning=no` and GCC size cutoff `1` is recorded as Dockerfile cutoff `0`. Stale cutoff and cloning labels are removed when not supported by the current logs. Missing records in older builds are not replaced with assumed defaults.
 
 Before updating the image, the script verifies source commit consistency, the Tor executable version and commit, and the SHA256 hash of the embedded build-log ZIP.
 

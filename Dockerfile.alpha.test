@@ -1629,6 +1629,7 @@ ARG PGO_SINGLE_THREAD=0
 ARG TOR_BUILD_JOBS=16
 ARG MEMORY_HARDENING=1
 ARG LOCALITY=0
+# 0 disables locality cloning (only with LOCALITY=1); positive values are GCC size limits.
 ARG LOCALITY_SIZE_CUTOFF=16
 ARG INLINE_UNIT_GROWTH=24
 ARG IPA_CP_UNIT_GROWTH=6
@@ -1815,13 +1816,19 @@ RUN LOG="/build-logs/tor-source.log"; \
         case "${IPA_CP_UNIT_GROWTH}" in ''|*[!0-9]*) echo "ERROR: IPA_CP_UNIT_GROWTH must be a non-negative integer" >&2; exit 2 ;; esac; \
         TOR_GROWTH_FLAGS="--param=inline-unit-growth=${INLINE_UNIT_GROWTH} --param=ipa-cp-unit-growth=${IPA_CP_UNIT_GROWTH}"; \
         export BASE_CFLAGS="${BASE_CFLAGS} ${TOR_GROWTH_FLAGS}"; \
+        TOR_LOCALITY_FLAGS=""; \
         case "${LOCALITY}" in \
             0) ;; \
             1) \
-                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^[1-9][0-9]{0,4}$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
-                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 1 to 65536" >&2; exit 2; \
+                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^(0|[1-9][0-9]{0,4})$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
+                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 0 to 65536" >&2; exit 2; \
                 fi; \
-                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}" ;; \
+                if [ "${LOCALITY_SIZE_CUTOFF}" = "0" ]; then \
+                    TOR_LOCALITY_FLAGS="--param=lto-partition-locality-cloning=no --param=lto-partition-locality-size-cutoff=1"; \
+                else \
+                    TOR_LOCALITY_FLAGS="--param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}"; \
+                fi; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } ${TOR_LOCALITY_FLAGS}" ;; \
             *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; \
         esac; \
         case "${PGO_OPT_RECORD}" in 0|1) ;; *) echo "ERROR: PGO_OPT_RECORD must be 0 or 1"; exit 2 ;; esac; \
@@ -1987,13 +1994,19 @@ RUN RUN_TESTS="${TOR_RUN_TESTS:-${TESTS}}"; \
             *) echo "ERROR: MEMORY_HARDENING must be 0 or 1" >&2; exit 2 ;; \
         esac; \
         echo "MEMORY_HARDENING=${MEMORY_HARDENING}"; \
+        TOR_LOCALITY_FLAGS=""; \
         case "${LOCALITY}" in \
             0) ;; \
             1) \
-                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^[1-9][0-9]{0,4}$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
-                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 1 to 65536" >&2; exit 2; \
+                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^(0|[1-9][0-9]{0,4})$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
+                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 0 to 65536" >&2; exit 2; \
                 fi; \
-                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}" ;; \
+                if [ "${LOCALITY_SIZE_CUTOFF}" = "0" ]; then \
+                    TOR_LOCALITY_FLAGS="--param=lto-partition-locality-cloning=no --param=lto-partition-locality-size-cutoff=1"; \
+                else \
+                    TOR_LOCALITY_FLAGS="--param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}"; \
+                fi; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } ${TOR_LOCALITY_FLAGS}" ;; \
             *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; \
         esac; \
         echo "============================================================"; \
@@ -2352,18 +2365,26 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
             case " ${TOR_MAKE_CFLAGS} " in *" ${flag} "*) ;; *) echo "ERROR: missing ${flag} in Tor Makefile CFLAGS" >&2; exit 1 ;; esac; \
         done; \
         printf 'Configured Tor %s\n' "${TOR_MAKE_CFLAGS}"; \
+        TOR_LOCALITY_FLAGS=""; \
         case "${LOCALITY}" in \
             0) ;; \
             1) \
-                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^[1-9][0-9]{0,4}$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
-                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 1 to 65536" >&2; exit 2; \
+                if ! [[ "${LOCALITY_SIZE_CUTOFF}" =~ ^(0|[1-9][0-9]{0,4})$ ]] || [ "${LOCALITY_SIZE_CUTOFF}" -gt 65536 ]; then \
+                    echo "ERROR: LOCALITY_SIZE_CUTOFF must be an integer from 0 to 65536" >&2; exit 2; \
                 fi; \
-                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}" ;; \
+                if [ "${LOCALITY_SIZE_CUTOFF}" = "0" ]; then \
+                    TOR_LOCALITY_FLAGS="--param=lto-partition-locality-cloning=no --param=lto-partition-locality-size-cutoff=1"; \
+                else \
+                    TOR_LOCALITY_FLAGS="--param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF}"; \
+                fi; \
+                export BASE_LDFLAGS="${BASE_LDFLAGS/ -fipa-pta / -fipa-pta -fipa-reorder-for-locality } ${TOR_LOCALITY_FLAGS}" ;; \
             *) echo "ERROR: LOCALITY must be 0 or 1" >&2; exit 2 ;; \
         esac; \
         if [ "${LOCALITY}" = "1" ]; then \
             TOR_MAKE_LDFLAGS="$(grep -E '^LDFLAGS[[:space:]]*=' Makefile)"; \
-            case " ${TOR_MAKE_LDFLAGS} " in *" --param=lto-partition-locality-size-cutoff=${LOCALITY_SIZE_CUTOFF} "*) ;; *) echo "ERROR: missing LOCALITY_SIZE_CUTOFF in Tor Makefile LDFLAGS" >&2; exit 1 ;; esac; \
+            for flag in -fipa-reorder-for-locality ${TOR_LOCALITY_FLAGS}; do \
+                case " ${TOR_MAKE_LDFLAGS} " in *" ${flag} "*) ;; *) echo "ERROR: missing ${flag} in Tor Makefile LDFLAGS" >&2; exit 1 ;; esac; \
+            done; \
         fi; \
         echo "============================================================"; \
         echo "TOR PGO BUILD"; \
