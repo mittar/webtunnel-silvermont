@@ -34,7 +34,6 @@ class Profile:
     summary: int
     functions: list
     max_arc: int
-    trailing: int = 0
 
 
 def require(ok, msg):
@@ -93,7 +92,7 @@ def parse(data):
                 maxarc=max(maxarc,max(vals,default=0))
             funcs[-1].records[kind]=vals
     require(summary is not None and funcs,'missing summary or functions')
-    return Profile(data[:16],*summary,funcs,maxarc,len(data)-pos)
+    return Profile(data[:16],*summary,funcs,maxarc)
 
 
 def encode(p):
@@ -156,14 +155,14 @@ def weighted_top(av,bv,an,bn,den):
     return tuple(result)
 
 
-def transform(a,b,an,bn,den):
+def transform(a,b,an,bn,den,allow_zero_arcs=False):
     # All counts are transformed exactly once; b=None means target-only.
     out={}
     for k,av in a.records.items():
         bv=b.records[k] if b is not None else av
         if k in ADD:
             vals=tuple(checked(round_int(an*x+bn*y,den)) for x,y in zip(av,bv))
-            if k==0:
+            if k==0 and not allow_zero_arcs:
                 vals=tuple(max(1,v) if an*x+bn*y>0 else v for v,x,y in zip(vals,av,bv))
             if k==5:
                 # No measured values -> no accumulated sum.
@@ -215,11 +214,11 @@ def summaries(profiles,label):
     return result
 
 
-def weights(target,other,wa,wb,divisor):
-    # wa/wb refer here to target/other (not necessarily alpha/beta).
+def weights(target,other,wa,wb):
+    # wa/wb refer here to target/source.
     # Weighted per-run average on a single-run basis.
     an=wa*other.runs; bn=wb*target.runs
-    den=(wa+wb)*other.runs*target.runs*divisor
+    den=(wa+wb)*other.runs*target.runs
     return an,bn,den
 
 
@@ -233,14 +232,14 @@ def plan_file(t,o,wa,wb,st,so):
     tm=unique_map(t.functions); om=unique_map(o.functions)
     matches={k:om[k] for k in tm.keys()&om.keys() if compatible(tm[k],om[k])}
     if not matches:return {},Fraction(st,t.runs)
-    an,bn,den=weights(t,o,wa,wb,1)
+    an,bn,den=weights(t,o,wa,wb)
     combined=Fraction(an*st+bn*so,den)
     # A partially merged object still contains normalized target functions.
     if len(matches)<sum(bool(f.key) for f in t.functions):combined=max(combined,Fraction(st,t.runs))
     return matches,combined
 
 
-def gcov_validate(paths,tool,allow_version_warning=False):
+def gcov_validate(paths,tool):
     for i in range(0,len(paths),64):
         batch=paths[i:i+64]
         proc=subprocess.run([tool,'-l',*map(str,batch)],capture_output=True,text=True,errors='replace')
@@ -251,22 +250,22 @@ def gcov_validate(paths,tool,allow_version_warning=False):
             if not sep:continue
             if 'data:magic' in body and "version `B62*'" in body:seen.add(path)
             if ('warning:' in body or 'record size mismatch' in body or 'read error' in body or 'counter overflow' in body):
-                if allow_version_warning and 'warning:current version is' in body:continue
                 raise ValueError(f'{tool}: {line}')
         require(seen==set(map(str,batch)),f'{tool} did not confirm all GCDA headers')
 
 
-def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
+def merge_tree(source,target,output,ratio,tool,allow_zero_arcs=False,
+               source_name="source",target_name="target"):
     require(re.fullmatch(r'\s*\d+(?:\.\d{1,6})?\s*:\s*\d+(?:\.\d{1,6})?\s*',ratio),'invalid ratio')
     ra,rb=(Fraction(x.strip()) for x in ratio.split(':'))
     require(0<ra<=2147483647 and 0<rb<=2147483647,'ratio values out of range')
-    frac=ra/(ra+rb); alpha_weight,beta_weight=frac.numerator,frac.denominator-frac.numerator
-    print(f'Normalized alpha:beta = {alpha_weight}:{beta_weight}; weighted per-run mean',flush=True)
-    ap=read_tree(a);bp=read_tree(b)
-    sa=summaries(ap,'alpha');sb=summaries(bp,'beta')
-    t,o,ts,osum,wa,wb=(ap,bp,sa,sb,alpha_weight,beta_weight) if target=='alpha' else (bp,ap,sb,sa,beta_weight,alpha_weight)
-    divisor=1
-    print('Global counter scaling: disabled; Tor and library merging enabled; all files normalized to runs=1',flush=True)
+    frac=ra/(ra+rb); source_weight,target_weight=frac.numerator,frac.denominator-frac.numerator
+    print(f'Normalized source:target = {source_weight}:{target_weight}; weighted per-run mean',flush=True)
+    o=read_tree(source);t=read_tree(target)
+    osum=summaries(o,source_name);ts=summaries(t,target_name)
+    wa,wb=target_weight,source_weight
+    print('Tor and library merging enabled; all files normalized to runs=1',flush=True)
+    print('ARC rounding: '+('allow zero' if allow_zero_arcs else 'preserve positive counts'),flush=True)
     plans={}; group_summary=defaultdict(Fraction)
     for rel,p in t.items():
         q=o.get(rel)
@@ -280,16 +279,15 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
     report=defaultdict(Counter); paths=[]
     for rel,p in t.items():
         q,matches=plans[rel]; module=rel.split('/')[0]; stats=report[module]
-        functions=[]; used=set(); actual_max=0
-        an,bn,den=weights(p,q,wa,wb,divisor) if q else (1,0,divisor)
+        functions=[]; actual_max=0
+        an,bn,den=weights(p,q,wa,wb) if q else (1,0,1)
         for f in p.functions:
             if not f.key: functions.append(f);continue
             g=matches.get(f.key)
             if g is not None:
-                require(f.key not in used,'ambiguous function ID');used.add(f.key)
-                nf=transform(f,g,an,bn,den);stats['merged_functions']+=1
+                nf=transform(f,g,an,bn,den,allow_zero_arcs=allow_zero_arcs);stats['merged_functions']+=1
             else:
-                nf=transform(f,None,1,0,p.runs)
+                nf=transform(f,None,1,0,p.runs,allow_zero_arcs=allow_zero_arcs)
                 stats['target_functions']+=1
             actual_max=max(actual_max,max(nf.records.get(0,()),default=0));functions.append(nf)
         if matches:
@@ -297,7 +295,7 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
             if len(matches)<sum(bool(f.key) for f in p.functions):stats['partial_files']+=1
         else:stats['target_files']+=1
         stats['files']+=1
-        estimate=group_summary[summary_key(rel,p)]/divisor
+        estimate=group_summary[summary_key(rel,p)]
         sm=round_int(estimate.numerator,estimate.denominator)
         sm=max(actual_max,sm)
         if sm>U32: stats['saturated_summaries']+=1
@@ -312,17 +310,16 @@ def merge_tree(a,b,target,output,ratio,tool,allow_old_dump=False):
         paths.append(dest)
     require({p.relative_to(output).as_posix() for p in output.rglob('*.gcda')}==set(t),'output path set mismatch')
     if tool:
-        gcov_validate(paths,tool,allow_version_warning=allow_old_dump)
+        gcov_validate(paths,tool)
         print(f'{tool}: validated {len(paths)} output files',flush=True)
     print('Module                Files   Merged Partial Target-only   Merged-fn   Target-fn')
     for m in MODS:
         s=report[m];print(f"{m:20} {s['files']:5} {s['merged_files']:8} {s['partial_files']:7} {s['target_files']:11} {s['merged_functions']:11} {s['target_functions']:11}")
     print('Saturated uint32 summaries in all files: '+str(sum(x['saturated_summaries'] for x in report.values())),flush=True)
-    print(f'SUCCESS: {target}; {len(paths)} GCDA; common divisor={divisor}; all runs=1; Tor and library merging enabled',flush=True)
-    return report,divisor
+    print(f'SUCCESS: {target_name}; {len(paths)} GCDA; all runs=1; Tor and library merging enabled',flush=True)
+    return report
 
-# Cross-platform host launcher. The GCDA engine above is unchanged from
-# scripts/merge.ps1 (Git blob fc8997188885f3477b41dcb11b419e77ea4fa752).
+# Cross-platform host launcher.
 import argparse
 import csv
 import io
@@ -368,11 +365,23 @@ def default_workdir():
     return root.parent if root.name.lower() == "scripts" else root
 
 
+def instance_name(value):
+    # Instance names are portable single directory names, not paths or globs.
+    name = value.lower()
+    if (not re.fullmatch(r'[a-z0-9][a-z0-9._-]*', name, re.ASCII)
+            or name.endswith('.')
+            or re.fullmatch(r'con|prn|aux|nul|com[0-9]|lpt[0-9]', name.split('.')[0])
+            or name in ('pgo-merged', 'pgo-merged.__staging')):
+        raise argparse.ArgumentTypeError(f'Invalid instance name: {value}')
+    return name
+
+
 def profile_dir(root, name):
-    candidates = [p for p in (root/name/'pgo', root/name.capitalize()/'pgo') if p.is_dir()]
+    candidates = sorted(p/'pgo' for p in root.iterdir()
+                        if p.name.lower() == name and (p/'pgo').is_dir())
     require(candidates, f'{name} PGO directory not found under {root}')
-    if len(candidates) == 2:
-        require(candidates[0].samefile(candidates[1]), f'Ambiguous {name} PGO directories: {candidates}')
+    require(all(candidates[0].samefile(p) for p in candidates[1:]),
+            f'Ambiguous {name} PGO directories: {candidates}')
     return candidates[0].resolve(strict=True)
 
 
@@ -423,14 +432,17 @@ def worker():
     tool='gcov-dump-16'
     version=subprocess.check_output([tool,'--version'],text=True).splitlines()[0]
     require(re.search(r'\b16\.2(?:\.\d+)?\b',version),f'GCC 16.2 required, got {version}')
-    target=os.environ['TARGET'];require(target in ('alpha','beta'),'invalid target')
+    source=instance_name(os.environ['SOURCE']);target=instance_name(os.environ['TARGET'])
+    require(source != target, 'Source and target must differ')
     uid, gid = os.environ.get('MERGE_UID'), os.environ.get('MERGE_GID')
     require((uid is None) == (gid is None), 'Incomplete worker identity')
     if uid is not None:
         os.setgroups([])
         os.setgid(int(gid))
         os.setuid(int(uid))
-    merge_tree(Path('/alpha'),Path('/beta'),target,Path('/merged'),os.environ['RATIO'],tool)
+    merge_tree(Path('/source'),Path('/target'),Path('/merged'),os.environ['RATIO'],tool,
+               allow_zero_arcs=os.environ.get('ALLOW_ZERO_ARCS','0')=='1',
+               source_name=source,target_name=target)
 
 
 def remove_staging(path):
@@ -460,11 +472,13 @@ def publish(stage, output, backup):
 
 
 def host_main(argv=None):
-    parser = argparse.ArgumentParser(description='Run-normalized alpha/beta PGO averaging for GCC 16.2 (Windows/Linux).',
-        epilog='Ratio is always alpha:beta. Use original training profiles; stop profile writers first. Docker validates every output with GCC 16.2. Previous successful output is replaced only after validation.')
-    parser.add_argument('--target', '-Target', required=True, type=str.lower, choices=('alpha','beta'))
-    parser.add_argument('--ratio', '-Ratio', default='1:1', help='Positive alpha:beta weights, default 1:1; up to six decimal places.')
-    parser.add_argument('--workdir', '-WorkDir', type=Path, default=default_workdir(), help='Workspace containing alpha/pgo and beta/pgo (also Alpha/pgo and Beta/pgo); default current directory (parent when named scripts).')
+    parser = argparse.ArgumentParser(description='Run-normalized source/target PGO averaging for GCC 16.2 (Windows/Linux).',
+        epilog='Ratio is always source:target. Use original training profiles; stop profile writers first. Docker validates every output with GCC 16.2. Previous successful output is replaced only after validation.')
+    parser.add_argument('--source', required=True, type=instance_name, help='Source instance directory containing pgo.')
+    parser.add_argument('--target', required=True, type=instance_name, help='Target instance directory containing pgo; determines output layout.')
+    parser.add_argument('--ratio', default='1:1', help='Positive source:target weights, default 1:1; up to six decimal places.')
+    parser.add_argument('--workdir', type=Path, default=default_workdir(), help='Workspace containing <source>/pgo and <target>/pgo (case-insensitive instance names); default current directory (parent when named scripts).')
+    parser.add_argument('--allow-zero-arcs', action='store_true', help='Allow positive ARC counts below 0.5 to round to zero; default preserves them at 1.')
     args = parser.parse_args(argv)
     require(re.fullmatch(r'\s*[0-9]+(?:\.[0-9]{1,6})?\s*:\s*[0-9]+(?:\.[0-9]{1,6})?\s*',args.ratio),'invalid ratio')
     ratio = ':'.join(x.strip() for x in args.ratio.split(':'))
@@ -472,14 +486,15 @@ def host_main(argv=None):
     require(0<ra<=2147483647 and 0<rb<=2147483647,'ratio values out of range')
     root = args.workdir.expanduser().resolve(strict=True)
     require(root.is_dir(), f'Working directory not found: {root}')
-    alpha, beta = profile_dir(root,'alpha'), profile_dir(root,'beta')
-    require(alpha != beta and alpha not in beta.parents and beta not in alpha.parents, 'Input trees overlap')
+    require(args.source != args.target, 'Source and target must differ')
+    source_dir, target_dir = profile_dir(root,args.source), profile_dir(root,args.target)
+    require(source_dir != target_dir and source_dir not in target_dir.parents and target_dir not in source_dir.parents, 'Input trees overlap')
     docker = shutil.which('docker')
     require(docker, 'docker was not found in PATH')
     identity = container_identity(docker)
     output_root = workspace_dir(root/'PGO-Merged')
     staging_root = workspace_dir(root/'PGO-Merged.__staging')
-    for src in (alpha,beta):
+    for src in (source_dir,target_dir):
         for dest in (output_root,staging_root):
             require(src != dest and src not in dest.parents and dest not in src.parents, 'Input and output trees overlap')
     target = args.target
@@ -495,12 +510,12 @@ def host_main(argv=None):
         token = uuid.uuid4().hex
         backup = output_root/f'.{target}.backup-{token}'
         name = f'webtunnel-pgo-merge-{token}'
-        print('========== RUN-NORMALIZED alpha / beta PGO MERGE ==========')
-        print(f'Requested alpha:beta : {ratio}\nTarget              : {target}\nOutput directory    : {output}')
-        print('Weighted per-run mean; target layout preserved; common overflow protection.')
+        print('========== RUN-NORMALIZED SOURCE / TARGET PGO MERGE ==========')
+        print(f'Requested source:target : {ratio}\nSource                  : {args.source}\nTarget                  : {target}\nOutput directory        : {output}')
+        print('Weighted per-run mean; target layout preserved.')
         print('No gcov-tool merge or rewrite. Source GCDA trees are mounted read-only.', flush=True)
-        command = [docker,'run','--rm',*(['--network=host'] if sys.platform.startswith('linux') else []),'--name',name,'-e',f'RATIO={ratio}','-e',f'TARGET={target}',*identity,
-                   *bind(alpha,'/alpha',True),*bind(beta,'/beta',True),*bind(stage,'/merged'),
+        command = [docker,'run','--rm',*(['--network=host'] if sys.platform.startswith('linux') else []),'--name',name,'-e',f'RATIO={ratio}','-e',f'SOURCE={args.source}','-e',f'TARGET={target}','-e',f'ALLOW_ZERO_ARCS={int(args.allow_zero_arcs)}',*identity,
+                   *bind(source_dir,'/source',True),*bind(target_dir,'/target',True),*bind(stage,'/merged'),
                    *bind(Path(__file__).resolve(),'/run/pgo-merge.py',True),
                    'debian:sid-slim','bash','-c',CONTAINER_SCRIPT]
         clean_stage = True
@@ -520,7 +535,7 @@ def host_main(argv=None):
             for module in sorted(output.iterdir()):
                 if module.is_dir():
                     print(f'{module.name:20} {sum(1 for _ in module.rglob("*.gcda"))}')
-            print(f'\nDONE: target {target}; alpha:beta mean weights {ratio}; output: {output}')
+            print(f'\nDONE: target {target}; source:target mean weights {ratio}; output: {output}')
         finally:
             if clean_stage:
                 remove_staging(stage)

@@ -190,45 +190,48 @@ Alpha and Beta test Dockerfiles and the Silvermont stable Dockerfile read `alpha
 
 Use the published [PGO helper scripts](scripts/README.md) with compatible GCC 16.2 profiles. Stop collection before processing profiles and preserve original exports.
 
-Use [mergepgo.py](scripts/mergepgo.py) for Alpha/Beta merging on Windows or Linux, including Synology DSM. The current merge script does not select Silvermont as a target.
+Use [mergepgo.py](scripts/mergepgo.py) for weighted merging on Windows or Linux, including Synology DSM. Both `--source` and `--target` are required and refer to distinct instance directories containing `pgo/`. Alpha, Beta, Silvermont and custom instance names are supported.
 
 Windows (from `scripts/`):
 
 ```powershell
-py mergepgo.py --target alpha --ratio 1:1
-py mergepgo.py --target beta --ratio 1:1
+py mergepgo.py --source beta --target alpha --ratio 1:1
+py mergepgo.py --source alpha --target beta --ratio 1:3
 ```
 
 Linux / Synology (from `scripts/`):
 
 ```sh
-python3 mergepgo.py --target alpha --ratio 1:1
-python3 mergepgo.py --target beta --ratio 1:1
+python3 mergepgo.py --source beta --target alpha --ratio 1:1
+python3 mergepgo.py --source alpha --target beta --ratio 1:3
 ```
 
 The default workspace is the current working directory, or its parent when named `scripts` (case-insensitive), without requiring Git metadata or Dockerfiles. Use `--workdir` to override it; relative paths resolve against the current directory. For example, from the repository root on Windows:
 
 ```powershell
-py -3 scripts/mergepgo.py --target alpha --ratio 1:1
-py -3 scripts/mergepgo.py --target beta --ratio 1:1
+py -3 scripts/mergepgo.py --source alpha-old --target alpha --ratio 1:4
+py -3 scripts/mergepgo.py --source beta --target silvermont --ratio 1:2
 ```
 
 On Linux, use `python3` instead of `py -3`.
 
-The ratio is alpha:beta. Compatible Tor and library profiles are averaged per run, while unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged/alpha` or `PGO-Merged/beta`. Input profiles remain unchanged. Validate the output before using it in a build.
+The ratio is source:target (default `1:1`). A ratio of `1:3` gives the source 25% and target 75% of the weighted per-run mean for compatible counters. Unmatched functions retain normalized target data. Output uses `runs=1` and is written under `PGO-Merged/<target>` (lowercase instance name). Both inputs remain unchanged. Validate the output before using it in a build.
 
-Use original collected profiles for merging. Standalone normalization before merging is unnecessary and may introduce additional rounding.
+Merge original, independent profiles. Standalone normalization before merging is unnecessary and may introduce additional rounding. Merging an older snapshot with a newer cumulative snapshot that already includes it overweights the older training data. Use the newer snapshot alone unless that weighting is intentional.
 
 For standalone Linux normalization, use [normpgo.py](scripts/normpgo.py). From the repository root:
 
 ```sh
 python3 scripts/normpgo.py --instance alpha --test
 python3 scripts/normpgo.py --instance alpha
+python3 scripts/normpgo.py --instance alpha --allow-zero-arcs
 ```
 
-The first command is a dry run; the second modifies profiles and creates a backup beside the script. Exactly one of `--instance alpha|beta|silvermont` and `--targetdir` is required. With `--instance`, the workspace is the current working directory or its parent when named `scripts` (case-insensitive). Use `--targetdir /absolute/path/to/pgo` for other profile directories, including Docker volumes. Relative `--targetdir` paths resolve against the current directory. Recovery of wrapped 32-bit `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). A wrapped summary does not by itself establish that the wider ARC counters overflowed. Normalization does not guarantee profile compatibility or improved performance.
+The first command is a dry run; the other two modify profiles and create a backup beside the script. Files already at `runs=1` are skipped. Exactly one of `--instance alpha|beta|silvermont` and `--targetdir` is required. With `--instance`, the workspace is the current working directory or its parent when named `scripts` (case-insensitive). Use `--targetdir /absolute/path/to/pgo` for other profile directories, including Docker volumes. Relative `--targetdir` paths resolve against the current directory. Recovery of wrapped 32-bit `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). A wrapped summary does not by itself establish that the wider ARC counters overflowed. Normalization does not guarantee profile compatibility or improved performance.
 
-The merge script scans the seven required `build-*` module directories and optional `build-glibc/`. The normalization script dynamically scans all existing `build-*` directories without requiring specific modules. Both ignore unrelated directories and ZIP archives. With Alpha as target and no matching Beta glibc profiles, glibc remains target-only and is run-normalized. With Beta as target, Alpha-only glibc files are not added. Independent glibc summary groups are kept separate from the other modules.
+Both scripts preserve positive ARC counts at a minimum of 1 by default. Optional `--allow-zero-arcs` permits positive ARC counts below 0.5 to round to zero; exactly 0.5 still rounds to 1. Rare execution paths may be lost. Other counter handling is unchanged.
+
+The merge script requires the seven `build-*` modules in both inputs; `build-glibc/` is optional. The normalization script dynamically scans all existing `build-*` directories without requiring specific modules. Both ignore unrelated directories and ZIP archives. Unmatched target glibc profiles are normalized and retained; source-only profiles are not added. Both use a shared recovery scope for the known Tor stack and separate glibc libc and math scopes. Additional modules scanned only by the normalization script retain separate scopes.
 
 ## 8. Analytical build before production
 

@@ -11,26 +11,29 @@ Requires Python 3.7+, Docker with Linux containers, and network access to Debian
 From `scripts/`:
 
 ```sh
-python mergepgo.py --target alpha --ratio 1:1
-python mergepgo.py --target beta --ratio 1:1
-python mergepgo.py --target alpha --ratio 1:1 --workdir ..
+python mergepgo.py --source beta --target alpha --ratio 1:1
+python mergepgo.py --source alpha --target beta --ratio 1:3
+python mergepgo.py --source alpha-old --target alpha --ratio 1:4 --allow-zero-arcs
+python mergepgo.py --source beta --target silvermont --ratio 1:2
 ```
 
 Example with an explicit Synology workspace:
 
 ```sh
-python mergepgo.py --target alpha --ratio 1:1 --workdir /volume1/docker
+python mergepgo.py --source beta --target alpha --ratio 1:1 --workdir /volume1/docker
 ```
 
-The default workspace is the current working directory, or its parent when the directory is named `scripts` (case-insensitive). No Git metadata or Dockerfiles are required. From the workspace root, run `python scripts/mergepgo.py` with the same arguments when the script is in `scripts/`. Use `--workdir` to override the workspace; relative paths resolve against the current directory. The `--target` value is case-insensitive. Legacy `Alpha/pgo` and `Beta/pgo` input directories remain supported.
+The default workspace is the current working directory, or its parent when the directory is named `scripts` (case-insensitive). No Git metadata or Dockerfiles are required. From the workspace root, run `python scripts/mergepgo.py` with the same arguments when the script is in `scripts/`. Use `--workdir` to override the workspace; relative paths resolve against the current directory. Both `--source` and `--target` are required and refer to distinct, case-insensitive instance directory names containing `pgo/`. Custom instance names are supported (e.g. `alpha-old/pgo`).
 
-The ratio is always alpha:beta (default `1:1`). Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`. For best results, merge profiles from identical source revisions, toolchains and build configurations. Merging across different versions may provide only partial coverage: only compatible functions are merged, and unmatched target data is retained. A successful merge does not imply full profile compatibility.
+The ratio is always source:target (default `1:1`); `--source alpha --target beta --ratio 1:3` gives Alpha 25% and Beta 75% of the weighted per-run mean for compatible counters. Both weights must be positive. Compatible Tor and library profiles are averaged per run; unmatched functions retain normalized target data. Output profiles use `runs=1`. For best results, merge profiles from identical source revisions, toolchains and build configurations. Merging across different versions may provide only partial coverage: only compatible functions are merged, and unmatched target data is retained. A successful merge does not imply full profile compatibility.
 
-The seven required `build-*` modules and optional `build-glibc/` are scanned. Compatible glibc profiles are averaged when present in both variants. Unmatched target glibc profiles are normalized and retained; source-only profiles are not added to the target. Independent glibc summary groups are kept separate. Input profiles are mounted read-only. Output is written to `PGO-Merged/alpha` or `PGO-Merged/beta` after successful validation with `gcov-dump-16`. On case-sensitive filesystems, existing `PGO-Merged/Alpha` and `PGO-Merged/Beta` directories are left untouched. Do not run older and newer script versions concurrently.
+The seven required `build-*` modules must be present in both inputs; `build-glibc/` is optional. Compatible glibc profiles are averaged when present in both instances. Unmatched target glibc profiles are normalized and retained; source-only profiles are not added to the target. Independent glibc summary groups are kept separate. Both inputs are mounted read-only. Output is written to `PGO-Merged/<target>` (lowercase instance name) after successful validation with `gcov-dump-16`. On case-sensitive filesystems, existing `PGO-Merged/Alpha` and `PGO-Merged/Beta` directories are left untouched. Do not run older and newer script versions concurrently.
 
 Linux uses Docker host networking. Windows retains the default Docker network. Failed container runs preserve staging data for diagnostics and leave previous successful output unchanged.
 
-Use original collected profiles rather than previously normalized or merged profiles to avoid additional rounding. Validate the result with a real profile-use build.
+By default, positive ARC counts are preserved at a minimum of 1 after rounding. Optional `--allow-zero-arcs` uses ordinary nearest-integer rounding (0.5 rounds to 1); positive counts below 0.5 may become zero. This can remove rare execution paths from the profile. Other counter handling is unchanged.
+
+Merge original, independent collected profiles rather than previously normalized or merged profiles to avoid additional rounding. Do not merge an older snapshot with a newer cumulative snapshot that already contains it unless intentionally favoring the older data. Validate the result with a real profile-use build.
 
 ## normpgo.py
 
@@ -39,9 +42,10 @@ Supports Linux, including Synology DSM. Requires Python 3.7+ and sufficient perm
 ```sh
 python normpgo.py --instance alpha --test
 python normpgo.py --instance alpha
+python normpgo.py --instance alpha --allow-zero-arcs
 ```
 
-The first command is a dry run. The second modifies local GCDA files, normalizes counts to one run without merging, and creates a backup beside the script. Supports GCC 16.2 GCDA only. Recovery of wrapped `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)).
+The first command is a dry run; the other two modify local GCDA files, normalize counts to one run without merging, and create a backup beside the script. Supports GCC 16.2 GCDA only. Files already at `runs=1` are skipped. The optional `--allow-zero-arcs` uses the same ARC rounding policy as `mergepgo.py`; by default positive ARC counts remain at least 1. Recovery of wrapped `sum_max` is a lower-bound estimate, not exact reconstruction (see [GCC bug 129517](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=129517)). The known Tor stack shares a recovery scope; glibc libc and math use separate scopes. Other `build-*` modules remain separate.
 
 To normalize profiles in a different directory, including a Docker volume, specify the PGO directory directly. The directory must contain at least one GCDA file within a `build-*` module directory. Relative paths resolve against the current directory; absolute paths are supported.
 

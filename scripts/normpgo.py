@@ -2,7 +2,6 @@
 import os, struct, sys, shutil, tempfile, argparse, datetime
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from fractions import Fraction
 from pathlib import Path
 
 MAGIC = b'adcg*26B' # GCC 16.2, little-endian x86; 4-byte magic + 4-byte version
@@ -116,50 +115,45 @@ def checked(n):
     return n
 
 
-def weighted_top(av,bv,an,bn,den):
+def normalize_top(values,runs):
     result=[]
-    for (at,ap),(bt,bp) in zip(top_sites(av),top_sites(bv)):
-        total=round_int(an*abs(at)+bn*abs(bt),den)
+    for original_total,original_counts in top_sites(values):
+        total=round_int(abs(original_total),runs)
         require(total<=I64,'TOP-N total overflow')
-        scores={v:an*ap.get(v,0)+bn*bp.get(v,0) for v in ap.keys()|bp.keys()}
-        ranked=sorted((v for v in scores if scores[v]),key=lambda v:(-scores[v],v))
-        dropped=bool((an and at<0) or (bn and bt<0) or len(ranked)>MAX_TOP)
-        ranked=ranked[:MAX_TOP]
+        ranked=sorted((v for v in original_counts if original_counts[v]),
+                      key=lambda v:(-original_counts[v],v))
         # Largest-remainder allocation, bounded by total. IDs and tuple counts
         # are not scaled. The untracked part of total is not reassigned.
-        counts={v:scores[v]//den for v in ranked}
-        budget=min(total,round_int(sum(scores[v] for v in ranked),den))-sum(counts.values())
-        for v in sorted(ranked,key=lambda v:(-(scores[v]%den),v))[:max(0,budget)]:
+        counts={v:original_counts[v]//runs for v in ranked}
+        budget=min(total,round_int(sum(original_counts[v] for v in ranked),runs))-sum(counts.values())
+        for v in sorted(ranked,key=lambda v:(-(original_counts[v]%runs),v))[:max(0,budget)]:
             counts[v]+=1
         pairs=[(v,counts[v]) for v in ranked if counts[v]>0]
         pairs.sort(key=lambda t:(-t[1],t[0]))
         require(sum(c for _,c in pairs)<=total,'internal TOP-N count mismatch')
-        result.extend((-total if dropped else total,len(pairs)))
+        result.extend((-total if original_total<0 else total,len(pairs)))
         for v,c in pairs:result.extend((v,c))
     return tuple(result)
 
 
-def transform(a,b,an,bn,den):
-    # All counts are transformed exactly once; b=None means target-only.
+def transform(f,runs,allow_zero_arcs=False):
+    # Normalize each counter exactly once.
     out={}
-    for k,av in a.records.items():
-        bv=b.records[k] if b is not None else av
+    for k,values in f.records.items():
         if k in ADD:
-            vals=tuple(checked(round_int(an*x+bn*y,den)) for x,y in zip(av,bv))
-            if k==0:
-                vals=tuple(max(1,v) if an*x+bn*y>0 else v for v,x,y in zip(vals,av,bv))
+            vals=tuple(checked(round_int(x,runs)) for x in values)
+            if k==0 and not allow_zero_arcs:
+                vals=tuple(max(1,v) if x>0 else v for v,x in zip(vals,values))
             if k==5:
                 # No measured values -> no accumulated sum.
                 vals=tuple(0 if i%2==0 and vals[i+1]==0 else x for i,x in enumerate(vals))
             out[k]=vals
         elif k in TOP:
-            out[k]=weighted_top(av,bv,an,bn,den)
-        elif k in MASK:
-            out[k]=tuple(x|y for x,y in zip(av,bv)) if bn else av
-        elif k==TIME:
-            out[k]=tuple(min(x,y) if x and y else x or y for x,y in zip(av,bv)) if bn else av
+            out[k]=normalize_top(values,runs)
+        elif k in MASK or k==TIME:
+            out[k]=values
         else:raise AssertionError(k)
-    return Function(a.key,out)
+    return Function(f.key,out)
 
 
 def read_tree(root):
@@ -193,6 +187,7 @@ def summaries(profiles,label):
 def main():
     parser = argparse.ArgumentParser(description="Normalize local GCC 16.2 PGO to one run; no merge.")
     parser.add_argument('--test', action='store_true', help='Test normalization without writing; default writes changes')
+    parser.add_argument('--allow-zero-arcs', action='store_true', help='Allow positive ARC counts below 0.5 to round to zero; default preserves them at 1.')
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument('--instance', choices=('alpha', 'beta', 'silvermont'), help='PGO directory under the workspace: <instance>/pgo (current directory or parent when named scripts)')
     target.add_argument('--targetdir', type=Path, help='Explicit PGO directory; relative paths resolve against the current directory')
@@ -204,16 +199,22 @@ def main():
         if workspace.name.lower() == 'scripts':
             workspace = workspace.parent
         root = workspace / args.instance / 'pgo'
-    normalize(root, not args.test)
+    normalize(root, not args.test, allow_zero_arcs=args.allow_zero_arcs)
 
 
-def normalize(root, apply=False):
+def normalize(root, apply=False, allow_zero_arcs=False):
     require(root.is_dir(), 'PGO directory not found: '+str(root))
+    print('ARC rounding: '+('allow zero' if allow_zero_arcs else 'preserve positive counts'),flush=True)
     profiles = read_tree(root)
-    # Separate independent training programs (libraries versus Tor).
+    # Match the merge scope for the known Tor stack; keep other modules separate.
     corrected = {}
     def scope(rel):
-        return 'build-glibc/math' if rel.startswith('build-glibc/math/') else rel.split('/')[0]
+        module = rel.split('/')[0]
+        if module == 'build-glibc':
+            return 'glibc-math' if rel.startswith('build-glibc/math/') else 'glibc-libc'
+        if module in ('build-openssl','build-libevent','build-zlib','build-xz','build-zstd','build-tcmalloc','build-tor'):
+            return 'tor-stack'
+        return module
     for group_name in sorted({scope(k) for k in profiles}):
         group = {k:p for k,p in profiles.items() if scope(k)==group_name}
         corrected[group_name] = summaries(group,group_name)
@@ -223,7 +224,7 @@ def normalize(root, apply=False):
         if p.runs == 1:
             stats['already_one'] += 1
             continue
-        functions = [transform(f,None,1,0,p.runs) if f.key else f for f in p.functions]
+        functions = [transform(f,p.runs,allow_zero_arcs=allow_zero_arcs) if f.key else f for f in p.functions]
         mx = max((max(f.records.get(0,()),default=0) for f in functions),default=0)
         sm = max(mx,round_int(corrected[scope(rel)][p.runs,p.summary],p.runs))
         stats['saturated'] += int(sm>U32)
