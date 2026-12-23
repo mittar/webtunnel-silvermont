@@ -238,17 +238,17 @@ Defaults depend on the Dockerfile variant.
 
 | Argument | Alpha | Beta | Silvermont |
 |---|---|---|---|
-| `OPENSSL_REF` | `master` | `openssl-4.1.1` | `openssl-4.1.1` |
-| `LIBEVENT_REF` | `master` | `release-2.1.13-stable` | `release-2.1.13-stable` |
+| `OPENSSL_REF` | `master` | `openssl-4.1` | `openssl-4.1.1` |
+| `LIBEVENT_REF` | `master` | `patches-2.1` | `release-2.1.13-stable` |
 | `GLIBC_REF` | `master` | `release/2.44/master` | `release/2.44/master` |
-| `ZLIB_REF` | `develop` | `2.3.3` | `2.3.3` |
-| `XZ_REF` | `master` | `v5.8.5` | `v5.8.5` |
-| `ZSTD_REF` | `dev` | `v1.6.0` | `v1.6.0` |
-| `GPERFTOOLS_REF` | `master` | `gperftools-2.19.3` | `gperftools-2.19.3` |
+| `ZLIB_REF` | `develop` | `2.3.x` | `2.3.3` |
+| `XZ_REF` | `master` | `v5.8` | `v5.8.5` |
+| `ZSTD_REF` | `dev` | `release` | `v1.6.0` |
+| `GPERFTOOLS_REF` | `master` | `gperftools-2-19-stable` | `gperftools-2.19.3` |
 | `TOR_REF` | `main` | `maint-0.4.9` | `maint-0.4.9` |
 | `WEBTUNNEL_COMMIT` | `main` | `v0.0.7` | `v0.0.7` |
 
-Beta and Silvermont use the same pinned stable library and Tor commits, and the same WebTunnel release tag, from the 2026-12-20 Silvermont build. They do not automatically follow newer stable dependency releases. The GCC and Go toolchains are resolved at build time; retain matching toolchain metadata with the profiles.
+Beta uses pinned maintenance-branch library revisions, while Silvermont retains pinned stable library revisions. Both use the same pinned Tor commit and WebTunnel release tag. Source pins are updated manually. The GCC and Go toolchains are resolved at build time; retain matching toolchain metadata with the profiles.
 
 The following arguments select source revisions where supported:
 

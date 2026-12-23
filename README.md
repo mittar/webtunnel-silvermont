@@ -10,7 +10,7 @@ Performance-optimized Tor WebTunnel Docker images specifically targeting Intel S
 | Beta | [`mittarovo/webtunnel-bridge:beta`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.beta.test` |
 | Silvermont | [`mittarovo/webtunnel-bridge:silvermont`](https://hub.docker.com/r/mittarovo/webtunnel-bridge) | `Dockerfile.silvermont.stable` |
 
-Alpha tracks development sources. Beta uses the Alpha full-PGO build configuration with stable source revisions pinned to the Silvermont build of 2026-12-20. Silvermont is the recommended variant and uses the same pinned stable source revisions and full-PGO build configuration as Beta, with its own profile inputs. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
+Alpha tracks development sources. Beta uses pinned maintenance-branch revisions based on stable releases. Silvermont is the recommended variant and uses pinned stable source revisions. All three variants use full PGO with their own profile inputs. Refer to the Dockerfiles for exact source references, pinned commits and build flags. See [GitHub Releases](https://github.com/mittar/webtunnel-silvermont/releases) for published releases.
 
 ## Deployment
 

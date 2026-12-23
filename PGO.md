@@ -12,7 +12,7 @@ Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it
 
 All variants additionally use experimental selective glibc PGO for network, time, string, sorting and math PIC objects in `libc.so.6` and `libm.so.6`. The loader, allocator and core GCOV dependencies remain uninstrumented; glibc is not part of Tor's final LTO link. No additional build argument or runtime mount is required. All variants select 48 instrumentable objects in the current configurations, retaining zero-count profiles for cold paths. The expanded scope requires matching per-channel profiles; profile-use builds reject missing required glibc profiles.
 
-Beta and Silvermont use the same pinned stable sources. All variants use upstream zlib-ng runtime CPU dispatch. PGO optimizes measured paths; it does not guarantee removal of unused SIMD implementations.
+Beta uses pinned maintenance-branch sources, while Silvermont uses pinned stable sources. All variants use upstream zlib-ng runtime CPU dispatch. PGO optimizes measured paths; it does not guarantee removal of unused SIMD implementations.
 
 ### Alpha gen
 
