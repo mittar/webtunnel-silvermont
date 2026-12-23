@@ -238,12 +238,14 @@ def normalize(root, apply=False, allow_zero_arcs=False):
     print(f'{root}: {len(profiles)} GCDA; {len(changes)} to normalize')
     if not apply or not changes:
         print('DRY RUN: no writes' if not apply else 'Nothing to change'); return
-    # Backup beside this script; preserve ownership and mode of original files.
+    # Backup beside this script; preserve POSIX ownership and mode where applicable.
     backup = Path(__file__).resolve().parent / ('pgo-backup-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     backup.mkdir(mode=0o700)
     for rel in changes:
         src=root/rel; dst=backup/rel; dst.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(src,dst); st=src.stat(); os.chown(dst,st.st_uid,st.st_gid)
+        shutil.copy2(src,dst)
+        if os.name != 'nt':
+            st=src.stat(); os.chown(dst,st.st_uid,st.st_gid)
     print('Backup:',backup,flush=True)
     done=[]
     try:
@@ -263,7 +265,10 @@ def replace_file(path,payload,st):
     fd,tmp=tempfile.mkstemp(prefix='.normalize-',dir=str(path.parent))
     try:
         with os.fdopen(fd,'wb') as f:
-            f.write(payload); f.flush(); os.fchown(f.fileno(),st.st_uid,st.st_gid); os.fchmod(f.fileno(),st.st_mode & 0o7777); os.fsync(f.fileno())
+            f.write(payload); f.flush()
+            if os.name != 'nt':
+                os.fchown(f.fileno(),st.st_uid,st.st_gid); os.fchmod(f.fileno(),st.st_mode & 0o7777)
+            os.fsync(f.fileno())
         os.replace(tmp,path)
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
