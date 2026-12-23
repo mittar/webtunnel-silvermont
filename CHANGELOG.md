@@ -20,7 +20,9 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
-| 2026-12-23 | Beta / BUILD / DOCS | implemented | Switched dependency pins from stable releases to maintenance branches. Silvermont pins unchanged. |
+| 2026-12-23 | Alpha / Beta / RELEASE | verified | Published [alpha-beta-2026.12.23](https://github.com/mittar/webtunnel-silvermont/releases/tag/alpha-beta-2026.12.23) with updated dependency pins, refreshed PGO profiles and zero coverage mismatches. Digests: Alpha `0eb9f19d66e2`, Beta `ab4e82386c6c`. |
+| 2026-12-23 | Alpha / BUILD / DOCS | implemented | Updated OpenSSL, glibc, zlib-ng and Zstd development source pins. |
+| 2026-12-23 | Beta / BUILD / DOCS | implemented | Switched dependency pins from stable releases to maintenance branches. |
 | 2026-12-22 | PGO / TOOLS / DOCS | implemented | Generalized `mergepgo.py` to required source/target instances and source:target weights; added optional `--allow-zero-arcs` to both PGO tools, removed obsolete code and aligned `sum_max` recovery scopes. Cross-tested on collected profiles. |
 | 2026-12-21 | COMMON / BUILD / METADATA | implemented | Added `LOCALITY_SIZE_CUTOFF=0` to enable LTO locality reordering without locality cloning. Updated build validation, OCI labels and documentation. Validated on Beta with 1,183 GCDA profiles, zero coverage mismatches and zero locality clones. Defaults remain unchanged. |
 | 2026-12-21 | COMMON / BUILD / DOCS | implemented | Centralized Tor and WebTunnel source arguments in all six Dockerfiles. Reduced the optional LTO locality cloning cutoff from 160 to 16. Locality remains disabled by default. All six builds passed runtime validation; zero GCC coverage mismatches across all three local profile-use builds. Full test suites and active cutoff 16 were not exercised. |
