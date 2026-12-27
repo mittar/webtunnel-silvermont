@@ -7,10 +7,10 @@ Archive: [betaPGO.zip](betaPGO.zip)
 | Component | Version | Commit |
 |---|---|---|
 | Tor | 0.4.9.18 | `f4b87fa3a9c74c3e3aacc0dec8aae4be35445130` |
-| OpenSSL | 4.1.2-dev | `ad4fb499de0a14a774c5f769062c24fbab24bf01` |
+| OpenSSL | 4.1.2-dev | `ed7efd6c482c0f1327edc871b86bfd7a09d26376` |
 | Libevent | 2.1.13-stable | `1cba0711cf0127686d53762736dfaf3f8d969dd6` |
 | glibc | 2.44 | `21db70be62061aceded28ef1aa62606fde934463` |
-| zlib-ng | 2.3.3 | `12731092979c6d07f42da27da673a9f6c7b13586` |
+| zlib-ng | 2.4.0 | `34be9f8f209e524af03f738234848ec054074bad` |
 | XZ | 5.8.5 | `59fe283691c0d18793e3aad43cdf45ea700a3972` |
 | Zstd | 1.6.0 | `916e8e70b33317d469a41ee837e47317807815c8` |
 | gperftools | 2.19.3 | `f21715726a385adba7ce3a9db2df6e18b5b6bc5c` |
@@ -21,10 +21,10 @@ Archive: [betaPGO.zip](betaPGO.zip)
 - CPU target: Silvermont
 - GCC: 16.2.0-9
 - Go: 1.27.5
-- GCDA files: 1183
+- GCDA files: 1175
 - Go CPU profiles: 1 merged pprof
 - Selective glibc PGO: enabled (48 GCDA files)
-- GCC coverage mismatches: 0 in the local profile-use build validated on 2026-12-23 (1,183 GCDA files)
-- Runtime/linkage validation: passed; full test suites not run
+- GCNO/GCDA compatibility: 1,175/1,175 matched against GEN notes from 2026-12-27
+- Profile-use build validation with this archive: not verified
 
 These are target revisions, not a complete history of the original profile collection. Byte-for-byte identity of the public archive with the validated local inputs has not been established.

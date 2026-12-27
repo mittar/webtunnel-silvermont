@@ -23,19 +23,19 @@ ARG TOR_COMMIT=7102877824d05ede173efa22c5dbe10e8109daf8
 ARG WEBTUNNEL_COMMIT=main
 
 ARG OPENSSL_REF=master
-ARG OPENSSL_COMMIT=6b9aebe84ae099eb19ef6f53aeeebcb65d8c7fdf
+ARG OPENSSL_COMMIT=7c7d4fdd966d4b73fb65ca769f433797120854b3
 ARG LIBEVENT_REF=master
 ARG LIBEVENT_COMMIT=d7e23b675629eab2fa8d3caa330c088209fee6f9
 ARG GLIBC_REF=master
-ARG GLIBC_COMMIT=c3dbc67082c36677d494869f56e9c47a2a5dad40
+ARG GLIBC_COMMIT=ea6172db4f806d6ea0d055c68de8ef4f72fac898
 ARG ZLIB_REF=develop
-ARG ZLIB_COMMIT=4b23038661481b29eb2cf5c0f3ef69d016158981
+ARG ZLIB_COMMIT=b9483588809b703783b1ebea6b42dcd89a542cb2
 ARG XZ_REF=master
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=dev
-ARG ZSTD_COMMIT=3286d257104f73fbce0b94b2277cf9e7fc8462a6
+ARG ZSTD_COMMIT=9943ea1f2693dc150750b9b90ab728544431091d
 ARG GPERFTOOLS_REF=master
-ARG GPERFTOOLS_COMMIT=a7d7585905ccf91629029ff123ea5716e5fc1f1a
+ARG GPERFTOOLS_COMMIT=ce512cb00c7cf484235b32771349e2b33ac5c2c5
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
 ARG TOR_DEBUG_SYMBOLS=0
 ARG PGO_MODE=generate
@@ -1167,7 +1167,7 @@ RUN RUN_TESTS="${ZSTD_RUN_TESTS:-${TESTS}}"; \
         echo "LDFLAGS : ${ZSTD_LDFLAGS}"; \
         echo; \
         git init --quiet zstd; \
-        git -C zstd remote add origin https://github.com/facebook/zstd.git; \
+        git -C zstd remote add origin https://github.com/meta/zstd.git; \
         git -C zstd fetch --depth=1 origin "${ZSTD_COMMIT}"; \
         git -C zstd checkout --quiet --detach FETCH_HEAD; \
         cd zstd; \

@@ -241,7 +241,7 @@ Defaults depend on the Dockerfile variant.
 | `OPENSSL_REF` | `master` | `openssl-4.1` | `openssl-4.1.1` |
 | `LIBEVENT_REF` | `master` | `patches-2.1` | `release-2.1.13-stable` |
 | `GLIBC_REF` | `master` | `release/2.44/master` | `release/2.44/master` |
-| `ZLIB_REF` | `develop` | `2.3.x` | `2.3.3` |
+| `ZLIB_REF` | `develop` | `2.4.x` | `2.3.3` |
 | `XZ_REF` | `master` | `v5.8` | `v5.8.5` |
 | `ZSTD_REF` | `dev` | `release` | `v1.6.0` |
 | `GPERFTOOLS_REF` | `master` | `gperftools-2-19-stable` | `gperftools-2.19.3` |

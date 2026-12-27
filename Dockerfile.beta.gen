@@ -23,13 +23,13 @@ ARG TOR_COMMIT=f4b87fa3a9c74c3e3aacc0dec8aae4be35445130
 ARG WEBTUNNEL_COMMIT=v0.0.7
 
 ARG OPENSSL_REF=openssl-4.1
-ARG OPENSSL_COMMIT=ad4fb499de0a14a774c5f769062c24fbab24bf01
+ARG OPENSSL_COMMIT=ed7efd6c482c0f1327edc871b86bfd7a09d26376
 ARG LIBEVENT_REF=patches-2.1
 ARG LIBEVENT_COMMIT=1cba0711cf0127686d53762736dfaf3f8d969dd6
 ARG GLIBC_REF=release/2.44/master
 ARG GLIBC_COMMIT=21db70be62061aceded28ef1aa62606fde934463
-ARG ZLIB_REF=2.3.x
-ARG ZLIB_COMMIT=12731092979c6d07f42da27da673a9f6c7b13586
+ARG ZLIB_REF=2.4.x
+ARG ZLIB_COMMIT=34be9f8f209e524af03f738234848ec054074bad
 ARG XZ_REF=v5.8
 ARG XZ_COMMIT=59fe283691c0d18793e3aad43cdf45ea700a3972
 ARG ZSTD_REF=release
@@ -1167,7 +1167,7 @@ RUN RUN_TESTS="${ZSTD_RUN_TESTS:-${TESTS}}"; \
         echo "LDFLAGS : ${ZSTD_LDFLAGS}"; \
         echo; \
         git init --quiet zstd; \
-        git -C zstd remote add origin https://github.com/facebook/zstd.git; \
+        git -C zstd remote add origin https://github.com/meta/zstd.git; \
         git -C zstd fetch --depth=1 origin "${ZSTD_COMMIT}"; \
         git -C zstd checkout --quiet --detach FETCH_HEAD; \
         cd zstd; \
