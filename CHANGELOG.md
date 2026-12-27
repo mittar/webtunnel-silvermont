@@ -20,6 +20,8 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-27 | COMMON / DOCS | implemented | Removed the fixed GCDA count example from BUILD.md; automatic count remains the default. |
+| 2026-12-27 | Alpha / Beta / RELEASE | verified | Published [alpha-beta-2026.12.27](https://github.com/mittar/webtunnel-silvermont/releases/tag/alpha-beta-2026.12.27) with updated dependency pins and refreshed PGO profiles. Digests: Alpha `27fdeff874b1`, Beta `330f5936ad7e`. |
 | 2026-12-27 | Alpha / Beta / BUILD / PGO / DOCS | implemented | Updated Alpha OpenSSL, glibc, zlib-ng, Zstd and gperftools pins; updated Beta OpenSSL and zlib-ng (`2.4.x`) pins. Switched Zstd origin to `meta/zstd` in both variants. Refreshed sanitized and run-normalized PGO archives (1,187 / 1,175 GCDA). |
 | 2026-12-23 | Alpha / Beta / RELEASE | verified | Published [alpha-beta-2026.12.23](https://github.com/mittar/webtunnel-silvermont/releases/tag/alpha-beta-2026.12.23) with updated dependency pins, refreshed PGO profiles and zero coverage mismatches. Digests: Alpha `0eb9f19d66e2`, Beta `ab4e82386c6c`. |
 | 2026-12-23 | Alpha / BUILD / DOCS | implemented | Updated OpenSSL, glibc, zlib-ng and Zstd development source pins. |

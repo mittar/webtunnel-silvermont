@@ -218,8 +218,6 @@ Tor memory hardening is enabled by default. It adds `-fsanitize=bounds,object-si
 `NO_MISMATCH=1` does not repair incompatible profiles.
 Missing-profile diagnostics remain separate from coverage-mismatch diagnostics.
 
-The supplied public Silvermont archive contains 1,183 GCC profile files. The default automatic count mode is sufficient; optionally set `PGO_EXPECTED_PROFILE_COUNT=1183` to enforce that exact count.
-
 The optional audit is report-only. The embedded build-log ZIP contains `audit/` with captured compiler commands, selected flags and findings, CMake compilation databases, the final Tor link map and trace, and link-time and runtime library evidence. The audit reports observed coverage rather than proving that every object or compiler flag is accounted for. Compare matching full-PGO gen and profile-use logs for all three variants with `stats.py` as described in [PGO.md](PGO.md). Production logs are supported; optimizer and final-LTO diagnostics are analyzed when available.
 
 The extended audit preserves ordered explicit ISA, optimization and linker options in `compiler-extra-flags.tsv` and observed zlib-ng CMake cache values in `zlib-config.tsv`. It records complete glibc commands recovered from interleaved `ar`/linker diagnostics, distinguishes test and support scopes, and excludes only identified detached-debug temporary objects from compiler-object coverage. Expected Tor stack-protector overrides are reported rather than removed. Link-time GCC startup objects and static archives, PIE alternatives, and the actual runtime GCC shared unwinder are tracked separately. Unobserved values are not assumed to be disabled. These changes do not alter compilation flags or diagnostic switches.
