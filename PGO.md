@@ -6,6 +6,8 @@ This guide describes the collection, inspection, optional merging and normalizat
 
 Run from the repository root in PowerShell. Keep separate profile directories for each channel. Add `--pull --no-cache` when a completely fresh toolchain and source build is intended; keep the exact generation toolchain and source metadata with the collected profiles.
 
+All gen and profile-use builds support optional `--build-arg IMAGE_MINIMAL=1` (default `0`). Export logs using the host-side commands below; profile collection and inspection use the persistent mount as before.
+
 `TOR_BUILD_JOBS=16` is the default for Tor compilation; override it with `--build-arg TOR_BUILD_JOBS=8` if needed. `LOCALITY`, `LOCALITY_SIZE_CUTOFF`, `INLINE_UNIT_GROWTH` and `IPA_CP_UNIT_GROWTH` are not available in gen.
 
 Tor memory hardening is enabled by default (`MEMORY_HARDENING=1`). To disable it, use `--build-arg MEMORY_HARDENING=0` in both gen and profile-use builds. Changing the setting can invalidate existing PGO profiles; collect fresh matching profiles.
@@ -28,7 +30,14 @@ docker buildx build `
   -f Dockerfile.alpha.gen .
 docker run --rm --entrypoint /usr/bin/tor alpha:gen --version
 docker save alpha:gen -o alpha_gen.tar
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:gen -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-gen-build-logs.zip'
+$id = docker create alpha:gen
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./alpha-gen-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 ```
 
 ### Beta gen
@@ -45,7 +54,14 @@ docker buildx build `
   -f Dockerfile.beta.gen .
 docker run --rm --entrypoint /usr/bin/tor beta:gen --version
 docker save beta:gen -o beta_gen.tar
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:gen -c 'cp /build-logs/pgo-build-logs.zip /out/beta-gen-build-logs.zip'
+$id = docker create beta:gen
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./beta-gen-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 ```
 
 ### Silvermont gen
@@ -62,7 +78,14 @@ docker buildx build `
   -f Dockerfile.silvermont.gen .
 docker run --rm --entrypoint /usr/bin/tor silvermont:gen --version
 docker save silvermont:gen -o silvermont_gen.tar
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:gen -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-gen-build-logs.zip'
+$id = docker create silvermont:gen
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./silvermont-gen-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 ```
 
 Deploy the gen image in the intended environment with a writable persistent mount backing `/var/lib/tor/pgo` (or its parent). gen uses `GCOV_PREFIX=/var/lib/tor/pgo`. The deployment configuration is site-specific and not included here.
@@ -254,7 +277,14 @@ docker buildx build `
   -f Dockerfile.alpha.test .
 docker run --rm --entrypoint /usr/bin/tor alpha:test --version
 docker save alpha:test -o alpha_test.tar
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:test -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-test-build-logs.zip'
+$id = docker create alpha:test
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./alpha-test-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 Expand-Archive -LiteralPath .\alpha-test-build-logs.zip -DestinationPath .\alpha-test-analysis -Force
 ```
 
@@ -273,7 +303,14 @@ docker buildx build `
   -f Dockerfile.beta.test .
 docker run --rm --entrypoint /usr/bin/tor beta:test --version
 docker save beta:test -o beta_test.tar
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:test -c 'cp /build-logs/pgo-build-logs.zip /out/beta-test-build-logs.zip'
+$id = docker create beta:test
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./beta-test-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 Expand-Archive -LiteralPath .\beta-test-build-logs.zip -DestinationPath .\beta-test-analysis -Force
 ```
 
@@ -291,7 +328,14 @@ docker buildx build `
   -f Dockerfile.silvermont.stable .
 docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
 docker save silvermont:stable -o silvermont_stable.tar
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
+$id = docker create silvermont:stable
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./silvermont-stable-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 Expand-Archive -LiteralPath .\silvermont-stable-build-logs.zip -DestinationPath .\silvermont-stable-analysis -Force
 ```
 
@@ -337,6 +381,8 @@ Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 The resulting `silvermont/pgo/` directory and `silvermont/webtunnel_merged.pprof` are the inputs expected by the stable Dockerfile. The archive retains ARC execution counts, indirect-call profiles, function identifiers, checksums and normalized summary counters (`runs=1`). Other value profiles and first-execution ordering are cleared, and original ZIP timestamps are removed. Sanitization removes recorded runtime operand values from the cleared value profiles while preserving execution frequencies and indirect-call profiles for profile-guided optimization.
 
 Check source and compiler compatibility before building; do not suppress genuine coverage mismatches. Alpha and Beta sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Follow [BUILD.md](BUILD.md#required-local-inputs) for extraction. Keep original profiles private. On 2026-12-21, local profile-use builds of Alpha, Beta and Silvermont passed runtime/linkage validation with zero GCC coverage mismatches (1,187 / 1,183 / 1,183 GCDA files). Locality was disabled; cutoff 16 and full test suites were not exercised. Byte-for-byte identity of the local inputs with the public archives and runtime performance equivalence have not been established.
+
+**PGO compatibility (2026-12-31):** Alpha and Beta dependency commits have changed; the public PGO archives have not been refreshed. Collect fresh matching profiles, or temporarily use `--build-arg NO_MISMATCH=1` for a profile-use build and review the mismatch diagnostics. This option does not repair incompatible profiles. Silvermont source pins are unchanged.
 
 Target source revisions and toolchain metadata are documented alongside each archive: [Alpha](alpha/README.md), [Beta](beta/README.md) and [Silvermont](silvermont/README.md).
 

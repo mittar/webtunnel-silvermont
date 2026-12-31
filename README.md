@@ -60,6 +60,7 @@ The IPv6 settings are optional and commented out; enable them only for a suitabl
 - Build diagnostics, validation, optional compiler/linker audits and optimization records.
 - Configurable Tor compilation jobs (`TOR_BUILD_JOBS=16`), Tor growth limits (`INLINE_UNIT_GROWTH=24`, `IPA_CP_UNIT_GROWTH=6`) and opt-in final-build LTO locality (`LOCALITY=0`, `LOCALITY_SIZE_CUTOFF=16`). With `LOCALITY=1`, cutoff `0` enables locality reordering without locality cloning. Growth and locality options are not available in gen.
 - Tor memory hardening (`MEMORY_HARDENING=1` by default; available in all builds).
+- Optional minimal runtime in all six builds (`IMAGE_MINIMAL=1`); retains `tor.debug` without runtime `addr2line` or package management tools.
 
 See [PGO.md](PGO.md) for profile generation, collection, merging and analytical builds, [BUILD.md](BUILD.md) for the release build, validation and export workflow, and [CHANGELOG.md](CHANGELOG.md) for the technical development history.
 
@@ -76,6 +77,8 @@ Expand-Archive -LiteralPath .\silvermont\silvermontPGO.zip -DestinationPath .
 Extract into a clean profile directory before building. ARC and indirect-call profiles are retained; other value profiles and first-execution ordering are cleared, removing the recorded operand values from those profiles. See [PGO.md](PGO.md#10-public-sanitized-profiles) for details and compatibility requirements.
 
 Public sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Extract them from the repository root as described in [BUILD.md](BUILD.md#required-local-inputs).
+
+**PGO compatibility (2026-12-31):** Alpha and Beta dependency commits have changed; the public PGO archives have not been refreshed. Collect fresh matching profiles, or temporarily use `--build-arg NO_MISMATCH=1` for a profile-use build and review the mismatch diagnostics. This option does not repair incompatible profiles. Silvermont source pins are unchanged.
 
 Keep original unsanitized profiles, image archives and generated logs private. Public profiles do not guarantee source compatibility or byte-identical reproduction of published images.
 

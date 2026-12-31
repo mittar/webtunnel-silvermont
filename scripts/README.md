@@ -164,7 +164,7 @@ It updates the following labels:
 - `io.github.mittar.tor.inline.unit.growth` and `io.github.mittar.tor.ipa.cp.unit.growth` from recorded growth limits; `io.github.mittar.tor.locality.size.cutoff` from recorded linker flags when locality is enabled.
 - `io.github.mittar.tor.locality.cloning` from explicit recorded GCC cloning flags (`no`, `non_interposable`, or `maximal`). The combination `cloning=no` and GCC size cutoff `1` is recorded as Dockerfile cutoff `0`. Stale cutoff and cloning labels are removed when not supported by the current logs. Missing records in older builds are not replaced with assumed defaults.
 
-Before updating the image, the script verifies source commit consistency, the Tor executable version and commit, and the SHA256 hash of the embedded build-log ZIP.
+Before updating the image, the script verifies source commit consistency, the Tor executable version and commit, and the SHA256 hash of the embedded build-log ZIP. It copies the embedded archive from a temporary, unstarted container using `docker cp` and calculates the hash on the Windows host using `Get-FileHash`. Temporary files and the container are removed. This supports both normal and minimal images without in-container `sha256sum`.
 
 The script performs a metadata-only build under a temporary image tag, verifies the updated labels and unchanged RootFS layers, and only then replaces the specified local image tag. Temporary tags are cleaned up. The image ID may change. Other labels are inherited from the original image, except obsolete metadata labels removed by the script. The original image creation timestamp is preserved; `org.opencontainers.image.revision` is not inferred or changed.
 

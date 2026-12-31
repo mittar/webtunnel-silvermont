@@ -2,7 +2,7 @@
 
 History of custom, performance-optimized WebTunnel/Tor Docker images targeting Intel Silvermont.
 
-**Last updated:** 2026-12-27. Dates reflect development and validation, not necessarily Docker Hub releases.
+**Last updated:** 2026-12-31. Dates reflect development and validation, not necessarily Docker Hub releases.
 
 ## Docker images and release channels
 
@@ -20,6 +20,8 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-31 | COMMON / RUNTIME / BUILD / DOCS | implemented | Added optional `IMAGE_MINIMAL=1` to all six Dockerfiles; retain `tor.debug`, omit runtime binutils and unnecessary Debian files. Updated host-side log export and metadata hash verification in `setlabels.ps1`. |
+| 2026-12-31 | Alpha / Beta / BUILD / PGO / DOCS | implemented | Updated Alpha OpenSSL, glibc, zlib-ng and gperftools pins; updated Beta OpenSSL and glibc pins. Silvermont pins and public PGO archives unchanged. Collect fresh matching profiles or temporarily use `NO_MISMATCH=1` and review diagnostics. |
 | 2026-12-27 | COMMON / DOCS | implemented | Removed the fixed GCDA count example from BUILD.md; automatic count remains the default. |
 | 2026-12-27 | Alpha / Beta / RELEASE | verified | Published [alpha-beta-2026.12.27](https://github.com/mittar/webtunnel-silvermont/releases/tag/alpha-beta-2026.12.27) with updated dependency pins and refreshed PGO profiles. Digests: Alpha `27fdeff874b1`, Beta `330f5936ad7e`. |
 | 2026-12-27 | Alpha / Beta / BUILD / PGO / DOCS | implemented | Updated Alpha OpenSSL, glibc, zlib-ng, Zstd and gperftools pins; updated Beta OpenSSL and zlib-ng (`2.4.x`) pins. Switched Zstd origin to `meta/zstd` in both variants. Refreshed sanitized and run-normalized PGO archives (1,187 / 1,175 GCDA). |

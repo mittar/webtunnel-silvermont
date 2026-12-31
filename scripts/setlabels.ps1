@@ -82,9 +82,37 @@ if (-not $liveVersion.Success -or $liveVersion.Groups[1].Value -cne $tor.Groups[
     throw 'Tor executable does not match supplied logs. Image unchanged.'
 }
 $zipHash = (Get-FileHash -LiteralPath $LogZip -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
-$embedded = docker run --rm --entrypoint sh $originalId -c 'for f in /build-logs/pgo-build-logs.zip /build-logs/build-logs.zip; do if [ -f "$f" ]; then sha256sum "$f"; fi; done'
-if ($LASTEXITCODE -ne 0 -or -not @($embedded | Where-Object { $_ -match ('^' + $zipHash + '\s') }).Count) {
-    throw 'Supplied ZIP does not match embedded build logs. Image unchanged.'
+$hashTemp = Join-Path ([IO.Path]::GetTempPath()) ('webtunnel-hash-' + [Guid]::NewGuid().ToString('N'))
+$hashContainer = $null
+$embeddedMatch = $false
+try {
+    New-Item -ItemType Directory -Path $hashTemp | Out-Null
+    $hashContainer = docker create $originalId
+    if ($LASTEXITCODE -ne 0 -or -not $hashContainer) { throw 'Cannot create container for log verification. Image unchanged.' }
+    foreach ($name in @('pgo-build-logs.zip', 'build-logs.zip')) {
+        $local = Join-Path $hashTemp $name
+        $copyExit = & {
+            $ErrorActionPreference = 'Continue'
+            $PSNativeCommandUseErrorActionPreference = $false
+            docker cp -L "${hashContainer}:/build-logs/$name" $local 2>$null | Out-Null
+            $LASTEXITCODE
+        }
+        if ($copyExit -ne 0) { continue }
+        if ((Get-FileHash -LiteralPath $local -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() -ceq $zipHash) {
+            $embeddedMatch = $true
+            break
+        }
+    }
+    if (-not $embeddedMatch) { throw 'Supplied ZIP does not match embedded build logs. Image unchanged.' }
+} finally {
+    try {
+        if ($hashContainer) {
+            docker rm -v $hashContainer | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot remove log verification container.' }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $hashTemp) { Remove-Item -LiteralPath $hashTemp -Recurse -Force }
+    }
 }
 
 # Extract exact component source revisions from BUILD-INFO files embedded in the

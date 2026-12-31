@@ -32,6 +32,8 @@ ARG GPERFTOOLS_COMMIT=f21715726a385adba7ce3a9db2df6e18b5b6bc5c
 ARG PGO_MODE=use
 # 0: offline tor.debug + addr2line, no -rdynamic; 1: upstream -rdynamic, no offline tools.
 ARG TOR_DEBUG_SYMBOLS=0
+# 1: allowlisted scratch runtime; always retain tor.debug, never runtime binutils.
+ARG IMAGE_MINIMAL=0
 ARG PGO_OPT_RECORD=0
 
 # Integrated static Tor + OpenSSL + tcmalloc; glibc remains dynamic.
@@ -1593,6 +1595,8 @@ RUN set -euo pipefail; \
 FROM tor-source AS builder
 
 ARG TOR_DEBUG_SYMBOLS
+ARG IMAGE_MINIMAL
+RUN case "${IMAGE_MINIMAL}" in 0|1) ;; *) echo "ERROR: IMAGE_MINIMAL must be 0 or 1" >&2; exit 2 ;; esac
 RUN case "${TOR_DEBUG_SYMBOLS}" in 0|1) ;; *) echo "ERROR: TOR_DEBUG_SYMBOLS must be 0 or 1" >&2; exit 2 ;; esac
 
 ARG OPENSSL_REF
@@ -1924,8 +1928,8 @@ RUN LOG="/build-logs/tor-source.log"; \
         echo "CONFIGURE"; \
         echo "------------------------------------------------------------"; \
         ./configure \
-            CFLAGS="${BASE_CFLAGS} ${PGO_CFLAGS} ${MISMATCH_FLAG} ${TOR_RECORD_FLAG}$(if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then printf " %s" -g; fi)" \
-            LDFLAGS="${BASE_LDFLAGS} ${PGO_LDFLAGS} ${MISMATCH_FLAG}$(if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then printf " %s" -g; fi)" \
+            CFLAGS="${BASE_CFLAGS} ${PGO_CFLAGS} ${MISMATCH_FLAG} ${TOR_RECORD_FLAG}$(if [ "${TOR_DEBUG_SYMBOLS}" = "0" ] || [ "${IMAGE_MINIMAL}" = "1" ]; then printf " %s" -g; fi)" \
+            LDFLAGS="${BASE_LDFLAGS} ${PGO_LDFLAGS} ${MISMATCH_FLAG}$(if [ "${TOR_DEBUG_SYMBOLS}" = "0" ] || [ "${IMAGE_MINIMAL}" = "1" ]; then printf " %s" -g; fi)" \
             LZMA_CFLAGS="-I/opt/xz/include" \
             LZMA_LIBS="/opt/xz/lib/liblzma.a -pthread" \
             ZSTD_CFLAGS="-I/opt/zstd/include" \
@@ -2478,9 +2482,9 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         { \
             echo "TOR_DEBUG_SYMBOLS=${TOR_DEBUG_SYMBOLS}"; \
             echo "Scope: Tor executable; source lines for static libraries depend on their existing debug info"; \
-            echo "Runtime addr2line: $(if [ "${TOR_DEBUG_SYMBOLS}" = 0 ]; then echo enabled; else echo disabled; fi)"; \
+            echo "Runtime addr2line: $(if [ "${TOR_DEBUG_SYMBOLS}" = 0 ] && [ "${IMAGE_MINIMAL}" = 0 ]; then echo enabled; else echo disabled; fi)"; \
             echo "Export policy: $(if [ "${TOR_DEBUG_SYMBOLS}" = 0 ]; then echo "-rdynamic disabled"; else echo "-rdynamic retained"; fi)"; \
-            if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then \
+            if [ "${TOR_DEBUG_SYMBOLS}" = "0" ] || [ "${IMAGE_MINIMAL}" = "1" ]; then \
                 readelf -SW "${TOR_ELF}" | grep -E '[[:space:]]\.debug_info[[:space:]]'; \
                 objcopy --only-keep-debug "${TOR_ELF}" /tor-debug-export/tor.debug; \
                 objcopy --dump-section .text=/tor-debug-export/text.before "${TOR_ELF}"; \
@@ -2499,6 +2503,9 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
                 echo "Debug SHA256: $(sha256sum /tor-debug-export/tor.debug | cut -d ' ' -f1)"; \
                 echo "Runtime Tor SHA256: $(sha256sum "${TOR_ELF}" | cut -d ' ' -f1)"; \
                 install -m 0644 /tor-debug-export/tor.debug /tor-debug-runtime/usr/bin/tor.debug; \
+                if [ "${IMAGE_MINIMAL}" = "1" ]; then \
+                    addr2line -f -C -i -e /tor-debug-export/tor.debug 0x0 >/dev/null; \
+                fi; \
                 echo "Runtime debug symbols: READY (/usr/bin/tor.debug)"; \
             else \
                 echo "Runtime debug symbols: DISABLED (dynamic export mode)"; \
@@ -3412,6 +3419,7 @@ RUN set -euo pipefail; \
 FROM debian:trixie-slim AS runtime-base
 
 ARG TOR_DEBUG_SYMBOLS
+ARG IMAGE_MINIMAL
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -3427,7 +3435,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         bash \
         ca-certificates \
-        $(if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then echo binutils; fi) \
+        $(if [ "${TOR_DEBUG_SYMBOLS}" = "0" ] && [ "${IMAGE_MINIMAL}" = "0" ]; then echo binutils; fi) \
         grep; \
     rm -rf /var/lib/apt/lists/*; \
     if grep -Eq '^[^:]*:[^:]*:101:' /etc/passwd; then \
@@ -3448,11 +3456,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 FROM runtime-base AS runtime-content
 
 RUN set -euo pipefail; \
-    if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then addr2line --version; \
+    if [ "${TOR_DEBUG_SYMBOLS}" = "0" ] && [ "${IMAGE_MINIMAL}" = "0" ]; then addr2line --version; \
     else \
         ! command -v addr2line; \
         if dpkg-query -W -f='${db:Status-Abbrev}' binutils 2>/dev/null | grep -q '^ii'; then \
-            echo "ERROR: binutils must not be installed in dynamic export mode" >&2; exit 1; \
+            echo "ERROR: binutils must not be installed in minimal or dynamic export mode" >&2; exit 1; \
         fi; \
     fi
 
@@ -3521,11 +3529,13 @@ COPY --from=builder \
 
 COPY --from=builder /tor-debug-runtime/usr/bin/ /tmp/tor-debug-runtime/
 RUN set -eu; \
-    if [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then \
+    if [ "${TOR_DEBUG_SYMBOLS}" = "0" ] || [ "${IMAGE_MINIMAL}" = "1" ]; then \
         test -s /tmp/tor-debug-runtime/tor.debug; \
         install -m 0644 /tmp/tor-debug-runtime/tor.debug /usr/bin/tor.debug; \
         test -s /usr/bin/tor.debug; \
-        addr2line -f -C -i -e /usr/bin/tor.debug 0x0 >/dev/null; \
+        if [ "${IMAGE_MINIMAL}" = "0" ]; then \
+            addr2line -f -C -i -e /usr/bin/tor.debug 0x0 >/dev/null; \
+        fi; \
     else \
         test ! -e /tmp/tor-debug-runtime/tor.debug; \
         test ! -e /usr/bin/tor.debug; \
@@ -3622,7 +3632,7 @@ RUN set -euo pipefail; \
         gcc gcc-14 gcc-16 g++ g++-14 g++-16 cpp cpp-14 cpp-16 \
         build-essential binutils make cmake git; \
     do \
-        if [ "${P}" = binutils ] && [ "${TOR_DEBUG_SYMBOLS}" = "0" ]; then continue; fi; \
+        if [ "${P}" = binutils ] && [ "${TOR_DEBUG_SYMBOLS}" = "0" ] && [ "${IMAGE_MINIMAL}" = "0" ]; then continue; fi; \
         if dpkg-query -W -f='${db:Status-Abbrev}' "${P}" 2>/dev/null | grep -q '^ii'; then \
             echo "ERROR: forbidden build/legacy package present in runtime: ${P}" >&2; \
             exit 1; \
@@ -3646,7 +3656,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY --from=builder /build-logs/ /build-logs/
 
 # ZIP packaging tools are confined to this helper stage; binutils is also
-# available in runtime only in offline symbolization mode (TOR_DEBUG_SYMBOLS=0).
+# available in runtime only with TOR_DEBUG_SYMBOLS=0 and IMAGE_MINIMAL=0.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update --error-on=any && \
@@ -3964,7 +3974,199 @@ COPY --from=log-packager \
 # using --target runtime.
 # ============================================================
 
-FROM scratch AS runtime
+FROM scratch AS runtime-0
+COPY --from=runtime-rootfs / /
+
+# Assemble an allowlisted root filesystem. Build/validation tools stay outside
+# the exported image, including their underlying Debian filesystem layers.
+FROM runtime-rootfs AS runtime-minimal-prep
+
+RUN <<'MINIMAL_ROOTFS'
+set -euo pipefail
+case "${IMAGE_MINIMAL}" in 0|1) ;; *) echo 'ERROR: IMAGE_MINIMAL must be 0 or 1' >&2; exit 2 ;; esac
+test "${IMAGE_MINIMAL}" = 1
+root=/minimal-rootfs
+mkdir -p "${root}"
+
+# Preserve usrmerge aliases and the ELF interpreter symlinks. Copy the real
+# targets too; never resolve a symlink against the host of the final image.
+copy_path() {
+    local src="$1" parent dst target
+    parent="$(realpath -e -- "$(dirname -- "${src}")")"
+    src="${parent%/}/$(basename -- "${src}")"
+    dst="${root}${src}"
+    mkdir -p -- "$(dirname -- "${dst}")"
+    if [[ -L "${src}" ]]; then
+        if [[ ! -L "${dst}" ]]; then cp -a -- "${src}" "${dst}"; fi
+        target="$(readlink -- "${src}")"
+        if [[ "${target}" != /* ]]; then target="${parent%/}/${target}"; fi
+        copy_path "$(realpath -ms -- "${target}")"
+    elif [[ -d "${src}" ]]; then
+        if [[ -d "${dst}" ]]; then
+            cp -a -- "${src}/." "${dst}/"
+            chmod --reference="${src}" "${dst}"
+            chown --reference="${src}" "${dst}"
+        else
+            cp -a -- "${src}" "${dst}"
+        fi
+    elif [[ -f "${src}" ]]; then
+        cp -a -- "${src}" "${dst}"
+    else
+        echo "ERROR: missing or unsupported runtime path: ${src}" >&2; exit 1
+    fi
+}
+copy_optional() {
+    if [[ -e "$1" || -L "$1" ]]; then copy_path "$1"; fi
+}
+# usrmerge directory symlinks must not recursively pull their full targets in.
+for dir in bin sbin lib lib64; do
+    if [[ -L "/${dir}" ]]; then
+        cp -a -- "/${dir}" "${root}/"
+        mkdir -p -- "${root}$(realpath -e -- "/${dir}")"
+    elif [[ -d "/${dir}" ]]; then
+        mkdir -p -- "${root}/${dir}"
+    fi
+done
+
+# System utilities use Debian glibc; Tor uses its own interpreter/RPATH.
+# ldd is used only on the known, built or packaged ELF files, never shipped.
+copy_elf() {
+    local elf="$1" deps dep
+    copy_path "${elf}"
+    deps="$(env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT LC_ALL=C ldd "${elf}")"
+    if grep -Fq 'not found' <<< "${deps}"; then
+        printf '%s\n' "${deps}" >&2; exit 1
+    fi
+    while IFS= read -r dep; do
+        copy_path "${dep}"
+    done < <(awk '$2=="=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' <<< "${deps}")
+}
+for elf in /usr/bin/bash /usr/bin/dash /usr/bin/env /usr/bin/grep /usr/bin/cat ; do
+    copy_elf "${elf}"
+done
+copy_path /bin/sh
+copy_elf /usr/bin/tor
+copy_path /usr/bin/tor.debug
+copy_path /usr/bin/webtunnel-server
+copy_path /usr/local/bin/start-tor.sh
+
+# dlopen dependencies are not necessarily reported by ldd. Preserve the
+# Debian NSS modules and the custom glibc versioned runtime libraries,
+# including the shared GCC unwinder used by Tor's backtrace path.
+shopt -s nullglob
+for elf in /usr/lib/x86_64-linux-gnu/libnss_{files,dns,compat,db,hesiod}.so.2; do
+    if [[ -e "${elf}" || -L "${elf}" ]]; then
+        copy_elf "${elf}"
+    fi
+done
+copy_elf /usr/lib/x86_64-linux-gnu/libresolv.so.2
+for elf in /opt/glibc/lib/*.so.*; do
+    copy_path "${elf}"
+done
+copy_path /opt/glibc/lib/ld-linux-x86-64.so.2
+copy_path /opt/glibc/lib/libgcc_s.so.1
+# Conversion modules and locale data can be loaded dynamically.
+for path in /opt/glibc/lib/gconv /opt/glibc/lib/locale /opt/glibc/share/locale \
+            /usr/lib/x86_64-linux-gnu/gconv /usr/lib/locale/C.utf8; do
+    copy_optional "${path}"
+done
+
+# Runtime configuration, CA trust and time zone data; Docker provides its
+# own /etc/hosts, /etc/hostname, /etc/resolv.conf, /dev and /proc mounts.
+for path in /etc/nsswitch.conf /etc/host.conf /etc/gai.conf /etc/services \
+            /etc/protocols /etc/networks /etc/rpc /etc/os-release /etc/debian_version \
+            /etc/localtime /etc/timezone /usr/share/zoneinfo \
+            /etc/ssl/certs /usr/share/ca-certificates; do
+    copy_optional "${path}"
+done
+# Keep only the identities used by the image (and the conventional nobody).
+mkdir -p "${root}/etc"
+awk -F: '$1=="root" || $1=="debian-tor" || $1=="nobody"' /etc/passwd > "${root}/etc/passwd"
+awk -F: '$1=="root" || $1=="debian-tor" || $1=="nogroup"' /etc/group > "${root}/etc/group"
+chmod 0644 "${root}/etc/passwd" "${root}/etc/group"
+for path in /etc/tor /var/lib/tor /var/log/tor /usr/local/share/tor \
+            /usr/local/share/tor-stack /usr/share/licenses/tor-webtunnel \
+            /opt/glibc/BUILD-INFO /opt/openssl/BUILD-INFO /build-logs ; do
+    copy_path "${path}"
+done
+mkdir -p "${root}"/{dev,proc,sys,run,tmp,root}
+chmod 1777 "${root}/tmp"
+chmod 0700 "${root}/root"
+
+# Retain copyright notices and scanner-readable Debian package metadata only
+# for installed packages with retained files. No package manager is shipped.
+mkdir -p "${root}/var/lib/dpkg" "${root}/usr/share/doc"
+: > "${root}/var/lib/dpkg/status"
+while IFS=$'\t' read -r package status; do
+    [[ "${status}" == ii* ]] || continue
+    retained=0
+    while IFS= read -r path; do
+        if [[ "${path}" == /* ]] && [[ -f "${root}${path}" || -L "${root}${path}" ]]; then
+            retained=1; break
+        fi
+    done < <(dpkg-query -L "${package}")
+    if [[ "${retained}" == 1 ]]; then
+        dpkg-query -s "${package}" >> "${root}/var/lib/dpkg/status"
+        printf '\n' >> "${root}/var/lib/dpkg/status"
+        doc="${package%%:*}"
+        if [[ -f "/usr/share/doc/${doc}/copyright" ]]; then
+            mkdir -p "${root}/usr/share/doc/${doc}"
+            cp -L -- "/usr/share/doc/${doc}/copyright" "${root}/usr/share/doc/${doc}/copyright"
+        fi
+    fi
+done < <(dpkg-query -W -f='${binary:Package}\t${db:Status-Abbrev}\n')
+chmod 0644 "${root}/var/lib/dpkg/status"
+
+# Check that the retained application and library bytes were not changed.
+for path in /usr/bin/tor /usr/bin/tor.debug /usr/bin/webtunnel-server \
+            /opt/glibc/lib/libc.so.6 /opt/glibc/lib/libm.so.6 \
+            /opt/glibc/lib/ld-linux-x86-64.so.2 /opt/glibc/lib/libgcc_s.so.1; do
+    cmp "${path}" "${root}${path}"
+done
+test -s "${root}/usr/bin/tor.debug"
+test -s "${root}/etc/ssl/certs/ca-certificates.crt"
+for path in /usr/bin/addr2line /usr/bin/readelf /usr/bin/apt /usr/bin/apt-get /usr/bin/dpkg \
+            /usr/bin/dpkg-query /opt/glibc/include /opt/glibc/bin /opt/glibc/sbin; do
+    test ! -e "${root}${path}" && test ! -L "${root}${path}" || exit 1
+done
+if find "${root}/opt/glibc" -type f \( -name '*.a' -o -name '*.o' \) -print -quit | grep -q .; then
+    echo 'ERROR: glibc development files leaked into minimal runtime' >&2; exit 1
+fi
+echo 'Minimal rootfs assembled; retained ELF bytes unchanged.'
+du -sh "${root}"
+MINIMAL_ROOTFS
+
+FROM scratch AS runtime-1
+COPY --from=runtime-minimal-prep /minimal-rootfs/ /
+
+# Validate the actual scratch filesystem as the runtime identity. Temporary
+# verification config and GEN counters are kept on a build-only tmpfs.
+USER debian-tor
+RUN --mount=type=tmpfs,target=/tmp <<'MINIMAL_SMOKE'
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export GCOV_PREFIX=/tmp/tor-minimal-validation GCOV_PREFIX_STRIP=0
+[[ ~debian-tor == /var/lib/tor ]]
+test -w /var/lib/tor && test -w /etc/tor && test -w /var/log/tor
+test -x /usr/bin/webtunnel-server
+test -s /usr/bin/tor.debug
+test -s /etc/ssl/certs/ca-certificates.crt
+bash -n /usr/local/bin/start-tor.sh
+[[ "$(cat <(env | grep '^PATH='))" == PATH=* ]]
+for tool in addr2line readelf apt apt-get dpkg dpkg-query; do
+    if command -v "${tool}"; then exit 1; fi
+done
+LD_BIND_NOW=1 LD_DEBUG=libs,files,versions tor --version 2>/tmp/tor-loader.log
+grep -Fq '/opt/glibc/lib/libgcc_s.so.1' /tmp/tor-loader.log
+printf 'DataDirectory /var/lib/tor\nSocksPort 0\n' > /tmp/tor-minimal.torrc
+tor --verify-config -f /tmp/tor-minimal.torrc
+
+echo 'Minimal runtime validation: PASS'
+MINIMAL_SMOKE
+USER root
+
+FROM runtime-${IMAGE_MINIMAL} AS runtime
 
 # OCI image metadata (runtime only).
 # Source refs are build inputs, not resolved version strings.
@@ -4046,8 +4248,6 @@ LABEL org.opencontainers.image.title="WebTunnel Silvermont silvermont.stable" \
       io.github.mittar.gperftools.ref="${GPERFTOOLS_REF}" \
       io.github.mittar.gperftools.commit="${GPERFTOOLS_COMMIT}"
 
-
-COPY --from=runtime-rootfs / /
 
 ENV GLIBC_PREFIX=/opt/glibc
 ENV OPENSSL_PREFIX=/opt/openssl

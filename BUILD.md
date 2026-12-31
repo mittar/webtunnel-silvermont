@@ -72,7 +72,14 @@ docker run --rm --entrypoint /usr/bin/tor silvermont:stable --version
 ### 6. Export and review build diagnostics
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
+$id = docker create silvermont:stable
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./silvermont-stable-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 ```
 
 Review the exported build logs for test results and PGO compatibility diagnostics. For extended optimization diagnostics, add `--build-arg PGO_OPT_RECORD=1` to the build command. This increases the size of the embedded build logs and the resulting image.
@@ -119,6 +126,8 @@ Use `--pull --no-cache` to ensure fresh base images and package updates.
 
 Pass build arguments using `--build-arg NAME=value`.
 Arguments that are not specified retain their Dockerfile defaults.
+
+Add `--build-arg IMAGE_MINIMAL=1` to any gen, test or stable build to use the minimal runtime. The default is `0`. The log-export commands use `docker create` and `docker cp` on the host and work with both runtime modes without starting the temporary container.
 
 ### Test configuration
 
@@ -202,6 +211,7 @@ Adjust test parallelism and timeouts:
 | `INLINE_UNIT_GROWTH` | `24` | test, stable | GCC inlining growth limit for Tor compilation and final LTO link |
 | `IPA_CP_UNIT_GROWTH` | `6` | test, stable | GCC IPA constant-propagation growth limit for Tor compilation and final LTO link |
 | `TOR_DEBUG_SYMBOLS` | `0` | All variants | Selects the Tor debug-symbol configuration |
+| `IMAGE_MINIMAL` | `0` | All variants | `1` exports an allowlisted scratch runtime, always retaining `tor.debug` and excluding runtime binutils |
 | `INTEGRATED_STACK_REV` | `2` | All variants | Internal integrated-stack revision argument |
 
 Keep `PGO_MODE` at the default selected by the Dockerfile.
@@ -224,10 +234,14 @@ The extended audit preserves ordered explicit ISA, optimization and linker optio
 
 #### Tor debug-symbol configuration
 
-| Value | Configuration |
-|---|---|
-| `TOR_DEBUG_SYMBOLS=0` | Offline `tor.debug`, runtime `addr2line` support, no `-rdynamic` |
-| `TOR_DEBUG_SYMBOLS=1` | Upstream `-rdynamic`, without the separate offline debug-symbol package |
+| `IMAGE_MINIMAL` | `TOR_DEBUG_SYMBOLS` | `tor.debug` | Runtime `addr2line` | `-rdynamic` |
+|---|---|---|---|---|
+| `0` | `0` | Yes | Yes | No |
+| `0` | `1` | No | No | Yes |
+| `1` | `0` | Yes | No | No |
+| `1` | `1` | Yes | No | Yes |
+
+`IMAGE_MINIMAL=1` takes precedence for the runtime debug files and tools; it adds `-g` to the final Tor build when `TOR_DEBUG_SYMBOLS=1`. Symbolize addresses externally using the matching `tor.debug` and appropriate PIE-relative addresses. The minimal runtime keeps Tor, WebTunnel, required libraries, runtime configuration, license and build metadata, build logs and GEN profile collection support. APT, DPKG executables, binutils and general-purpose tools such as `cp`, `id`, `ls` and `sha256sum` are not included. `PGO_OPT_RECORD=1` can still make the image large because build-log archives are retained.
 
 ### Source revision arguments
 
@@ -265,6 +279,8 @@ All default source references and commit identifiers are defined once at the beg
 For Tor, `TOR_REF` selects the source branch, while `TOR_COMMIT` pins the exact checked-out commit. Silvermont does not automatically follow the branch HEAD.
 When overriding source revisions, keep the corresponding reference and commit arguments consistent.
 Changing source revisions may require collecting new compatible PGO profiles.
+
+**PGO compatibility (2026-12-31):** Alpha and Beta dependency commits have changed; the public PGO archives have not been refreshed. Collect fresh matching profiles, or temporarily use `--build-arg NO_MISMATCH=1` for a profile-use build and review the mismatch diagnostics. This option does not repair incompatible profiles. Silvermont source pins are unchanged.
 
 All variants verify the downloaded or cached Go toolchain archive against the official SHA256 checksum before extraction.
 
@@ -331,7 +347,7 @@ project repository revision:
 
 ### Post-build metadata updates
 
-Use [setlabels.ps1](scripts/setlabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts actual component versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs.
+Use [setlabels.ps1](scripts/setlabels.ps1) after exporting the build-log ZIP and before tagging or saving a release image. The script extracts actual component versions, GCC package version, Tor source reference and commit. It verifies the Tor executable and the SHA256 hash of the embedded build-log archive against the supplied logs. The embedded ZIP is copied from a temporary container and hashed on the host with `Get-FileHash`; no in-container `sha256sum` is required.
 
 The script updates selected OCI and project-specific metadata labels,
 including resolved source revisions, component versions and build settings.
@@ -384,13 +400,21 @@ docker buildx build `
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" alpha:test -c 'cp /build-logs/pgo-build-logs.zip /out/alpha-test-build-logs.zip'
+$id = docker create alpha:test
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./alpha-test-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 .\scripts\setlabels.ps1 -Image alpha:test -LogZip alpha-test-build-logs.zip
 docker tag alpha:test mittarovo/webtunnel-bridge:alpha
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:alpha --version
 (git rev-parse HEAD) -ceq (docker image inspect mittarovo/webtunnel-bridge:alpha | ConvertFrom-Json).Config.Labels.'org.opencontainers.image.revision'
 docker save mittarovo/webtunnel-bridge:alpha -o alpha_test.tar
-docker run --rm --entrypoint sh alpha:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
+docker image inspect alpha:test --format '{{.Config.User}}'
+docker run --rm --entrypoint sh alpha:test -c 'test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
 ## Beta
@@ -428,13 +452,21 @@ docker buildx build `
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" beta:test -c 'cp /build-logs/pgo-build-logs.zip /out/beta-test-build-logs.zip'
+$id = docker create beta:test
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./beta-test-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 .\scripts\setlabels.ps1 -Image beta:test -LogZip beta-test-build-logs.zip
 docker tag beta:test mittarovo/webtunnel-bridge:beta
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:beta --version
 (git rev-parse HEAD) -ceq (docker image inspect mittarovo/webtunnel-bridge:beta | ConvertFrom-Json).Config.Labels.'org.opencontainers.image.revision'
 docker save mittarovo/webtunnel-bridge:beta -o beta_test.tar
-docker run --rm --entrypoint sh beta:test -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
+docker image inspect beta:test --format '{{.Config.User}}'
+docker run --rm --entrypoint sh beta:test -c 'test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
 ## Silvermont
@@ -472,13 +504,21 @@ docker buildx build `
 ### Tag, validate and export
 
 ```powershell
-docker run --rm --user 0 --entrypoint sh -v "${PWD}:/out" silvermont:stable -c 'cp /build-logs/pgo-build-logs.zip /out/silvermont-stable-build-logs.zip'
+$id = docker create silvermont:stable
+if ($LASTEXITCODE -ne 0) { throw "Container creation failed" }
+try {
+    docker cp "${id}:/build-logs/pgo-build-logs.zip" ./silvermont-stable-build-logs.zip
+    if ($LASTEXITCODE -ne 0) { throw "Log export failed" }
+} finally {
+    docker rm -v $id
+}
 .\scripts\setlabels.ps1 -Image silvermont:stable -LogZip silvermont-stable-build-logs.zip
 docker tag silvermont:stable mittarovo/webtunnel-bridge:silvermont
 docker run --rm --entrypoint /usr/bin/tor mittarovo/webtunnel-bridge:silvermont --version
 (git rev-parse HEAD) -ceq (docker image inspect mittarovo/webtunnel-bridge:silvermont | ConvertFrom-Json).Config.Labels.'org.opencontainers.image.revision'
 docker save mittarovo/webtunnel-bridge:silvermont -o silvermont_stable.tar
-docker run --rm --entrypoint sh silvermont:stable -c 'id; ls -l /usr/bin/tor.debug; test -r /usr/bin/tor.debug && echo READ_OK'
+docker image inspect silvermont:stable --format '{{.Config.User}}'
+docker run --rm --entrypoint sh silvermont:stable -c 'test -r /usr/bin/tor.debug && echo READ_OK'
 ```
 
 ## Release validation
