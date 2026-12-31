@@ -20,6 +20,7 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2026-12-31 | COMMON / RUNTIME / DOCS | implemented | Documented optional low-memory runtime settings for Tor and TCMalloc in README.md and all three Compose examples; defaults unchanged. |
 | 2026-12-31 | COMMON / RUNTIME / BUILD / DOCS | implemented | Added optional `IMAGE_MINIMAL=1` to all six Dockerfiles; retain `tor.debug`, omit runtime binutils and unnecessary Debian files. Updated host-side log export and metadata hash verification in `setlabels.ps1`. |
 | 2026-12-31 | Alpha / Beta / BUILD / PGO / DOCS | implemented | Updated Alpha OpenSSL, glibc, zlib-ng and gperftools pins; updated Beta OpenSSL and glibc pins. Silvermont pins and public PGO archives unchanged. Collect fresh matching profiles or temporarily use `NO_MISMATCH=1` and review diagnostics. |
 | 2026-12-27 | COMMON / DOCS | implemented | Removed the fixed GCDA count example from BUILD.md; automatic count remains the default. |

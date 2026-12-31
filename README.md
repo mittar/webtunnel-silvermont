@@ -48,6 +48,23 @@ The examples run as UID/GID `101:65538`, with a read-only root filesystem, a wri
 
 The IPv6 settings are optional and commented out; enable them only for a suitable IPv6-enabled host. All builds prefer IPv6 for relay-to-relay circuit extensions when the target relay supports both IPv4 and IPv6, while retaining IPv4 connectivity to IPv4-only relays. `BridgeDistribution none` is also optional and disables normal bridge distribution; leave it unset unless you intend to distribute the bridge privately. These examples are starting points, not a complete reverse-proxy configuration.
 
+### Optional low-memory configuration
+
+All three image variants support native TCMalloc runtime configuration without rebuilding the image or regenerating PGO profiles.
+
+| Environment variable | Example | Purpose |
+|---|---|---|
+| `WEBTUNNELV_MaxMemInQueues` | `256 MB` | Limits Tor queue memory |
+| `TCMALLOC_RELEASE_RATE` | `3.0` | Releases unused memory more frequently |
+| `TCMALLOC_MAX_TOTAL_THREAD_CACHE_BYTES` | `16777216` | Reduces the total thread cache budget |
+| `TCMALLOC_AGGRESSIVE_DECOMMIT` | `false` | Enables more aggressive memory reclamation when set to `true` |
+
+Optional memory settings (`mem_limit: 1024m`, `mem_reservation: 512m` and the environment variables above) are included in the Docker Compose examples and disabled by default. Keep `WEBTUNNEL_ENABLE_ADDITIONAL_VARIABLES=1` to pass `WEBTUNNELV_MaxMemInQueues` to Tor. The `TCMALLOC_*` variables are read directly by TCMalloc.
+
+These settings may reduce memory consumption at the cost of additional CPU overhead and page faults. `MaxMemInQueues` and the TCMalloc cache budget are not hard limits on total process memory. A container memory limit may cause an OOM kill if exceeded. Allow headroom for WebTunnel, which uses its own Go allocator, and monitor actual workload and memory usage.
+
+The suggested values are experimental starting points, not validated minimum memory requirements. Apply changes by recreating the container with `docker compose up -d`.
+
 ## Build and optimization
 
 - Intel Silvermont-specific x86-64 compilation (`-march=silvermont -mtune=silvermont`).
