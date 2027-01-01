@@ -4076,6 +4076,7 @@ awk -F: '$1=="root" || $1=="debian-tor" || $1=="nogroup"' /etc/group > "${root}/
 chmod 0644 "${root}/etc/passwd" "${root}/etc/group"
 for path in /etc/tor /var/lib/tor /var/log/tor /usr/local/share/tor \
             /usr/local/share/tor-stack /usr/share/licenses/tor-webtunnel \
+            /usr/share/common-licenses \
             /opt/glibc/BUILD-INFO /opt/openssl/BUILD-INFO /build-logs ; do
     copy_path "${path}"
 done
