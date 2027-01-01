@@ -20,6 +20,8 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 
 | Date | Area | Status | Change / note |
 |---|---|---|---|
+| 2027-01-01 | COMMON / RUNTIME / LICENSES | fixed | Retained Debian common licenses with `IMAGE_MINIMAL=1`. |
+| 2027-01-01 | COMMON / BUILD / VALIDATION | fixed | Hardened shell validation and removed duplicate PGO helper declarations in all six Dockerfiles. |
 | 2027-01-01 | COMMON / PGO / DOCS | implemented | Aligned root and variant README files with the 2026-12-31 release, updated Alpha/Beta source revisions and PGO counts, and documented strict profile-use validation. No build or archive changes. |
 
 ## 2026-12
