@@ -25,8 +25,10 @@ Archive: [silvermontPGO.zip](silvermontPGO.zip)
 - Go CPU profiles: 1 merged pprof
 - Selective glibc PGO: enabled (48 GCDA files)
 - GCC profile merge: Silvermont/Beta 1:1, normalized to `runs=1`
-- GCC coverage mismatches: 0 in the local profile-use build validated on 2026-12-21 (1,183 GCDA files)
-- Runtime/linkage validation: passed; full test suites not run
+- GCDA mapping in release build: 1,183/1,183
+- GCC coverage mismatches: 0 across all eight GCC-profiled components (`NO_MISMATCH=0`)
+- Runtime/linkage validation: passed
 - Archive prepared: 2026-12-21
+- Release build validated: 2026-12-31 ([2026.12.31 release](https://github.com/mittar/webtunnel-silvermont/releases/tag/silvermont-2026.12.31); source revision [`aca7ad1`](https://github.com/mittar/webtunnel-silvermont/commit/aca7ad1f796b3ab7bf851994f953386470b6863d))
 
 These are target revisions, not a complete history of the original profile collection. Byte-for-byte identity of the public archive with the validated local inputs has not been established.

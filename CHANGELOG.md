@@ -2,7 +2,7 @@
 
 History of custom, performance-optimized WebTunnel/Tor Docker images targeting Intel Silvermont.
 
-**Last updated:** 2026-12-31. Dates reflect development and validation, not necessarily Docker Hub releases.
+**Last updated:** 2027-01-01. Dates reflect development and validation, not necessarily Docker Hub releases.
 
 ## Docker images and release channels
 
@@ -15,6 +15,12 @@ History of custom, performance-optimized WebTunnel/Tor Docker images targeting I
 **Builds:** gen = PGO profile generation; test = full PGO builds for analysis and production; stable = Silvermont full PGO build.
 
 **Status:** fixed = correction; implemented = change; verified = recorded evidence; discussion = unconfirmed proposal or investigation; undetermined = unknown date or channel.
+
+## 2027-01
+
+| Date | Area | Status | Change / note |
+|---|---|---|---|
+| 2027-01-01 | COMMON / PGO / DOCS | implemented | Aligned root and variant README files with the 2026-12-31 release, updated Alpha/Beta source revisions and PGO counts, and documented strict profile-use validation. No build or archive changes. |
 
 ## 2026-12
 

@@ -95,7 +95,7 @@ Extract into a clean profile directory before building. ARC and indirect-call pr
 
 Public sanitized full PGO profiles are available in [alpha/alphaPGO.zip](alpha/alphaPGO.zip) and [beta/betaPGO.zip](beta/betaPGO.zip). Extract them from the repository root as described in [BUILD.md](BUILD.md#required-local-inputs).
 
-**PGO compatibility (2026-12-31):** Alpha and Beta dependency commits have changed; the public PGO archives have not been refreshed. Collect fresh matching profiles, or temporarily use `--build-arg NO_MISMATCH=1` for a profile-use build and review the mismatch diagnostics. This option does not repair incompatible profiles. Silvermont source pins are unchanged.
+**PGO compatibility (2026-12-31):** Alpha and Beta public PGO archives were refreshed; Silvermont source pins and archive are unchanged. The [2026.12.31 release](https://github.com/mittar/webtunnel-silvermont/releases/tag/silvermont-2026.12.31) builds at revision [`aca7ad1`](https://github.com/mittar/webtunnel-silvermont/commit/aca7ad1f796b3ab7bf851994f953386470b6863d) completed with `NO_MISMATCH=0` and zero coverage mismatches across all eight GCC-profiled components (Silvermont 1,183, Alpha 1,187, Beta 1,176 GCDA files). Byte-for-byte identity of the public archives with the validated local inputs has not been established.
 
 Keep original unsanitized profiles, image archives and generated logs private. Public profiles do not guarantee source compatibility or byte-identical reproduction of published images.
 
