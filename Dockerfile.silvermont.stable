@@ -333,7 +333,7 @@ RUN set -euo pipefail; \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
         ! -path '*/.git/*' -print0 \
     | while IFS= read -r -d '' file; do \
-        rel="${file#${SRC}/}"; \
+        rel="${file#"${SRC}"/}"; \
         install -D -m 0644 "${file}" "${DEST}/${rel}"; \
       done; \
     test -n "$(find "${DEST}" -type f -print -quit)"
@@ -502,7 +502,7 @@ RUN set -euo pipefail; \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
         ! -path '*/.git/*' -print0 \
     | while IFS= read -r -d '' file; do \
-        rel="${file#${SRC}/}"; \
+        rel="${file#"${SRC}"/}"; \
         install -D -m 0644 "${file}" "${DEST}/${rel}"; \
       done; \
     test -n "$(find "${DEST}" -type f -print -quit)"
@@ -792,7 +792,7 @@ RUN set -euo pipefail; \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
         ! -path '*/.git/*' -print0 \
     | while IFS= read -r -d '' file; do \
-        rel="${file#${SRC}/}"; \
+        rel="${file#"${SRC}"/}"; \
         install -D -m 0644 "${file}" "${DEST}/${rel}"; \
       done; \
     test -n "$(find "${DEST}" -type f -print -quit)"
@@ -1000,7 +1000,7 @@ RUN set -euo pipefail; \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
         ! -path '*/.git/*' -print0 \
     | while IFS= read -r -d '' file; do \
-        rel="${file#${SRC}/}"; \
+        rel="${file#"${SRC}"/}"; \
         install -D -m 0644 "${file}" "${DEST}/${rel}"; \
       done; \
     test -n "$(find "${DEST}" -type f -print -quit)"
@@ -1176,7 +1176,7 @@ RUN set -euo pipefail; \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
         ! -path '*/.git/*' -print0 \
     | while IFS= read -r -d '' file; do \
-        rel="${file#${SRC}/}"; \
+        rel="${file#"${SRC}"/}"; \
         install -D -m 0644 "${file}" "${DEST}/${rel}"; \
       done; \
     test -n "$(find "${DEST}" -type f -print -quit)"
@@ -1325,7 +1325,7 @@ RUN RUN_TESTS="${ZSTD_RUN_TESTS:-${TESTS}}"; \
         echo "INSTALL"; \
         echo "------------------------------------------------------------"; \
         cmake --install build-silvermont; \
-        rm -rf "${ZSTD_PREFIX}/bin"; \
+        rm -rf "${ZSTD_PREFIX:?}/bin"; \
         test -s "${ZSTD_PREFIX}/lib/libzstd.a"; \
         test -s "${ZSTD_PREFIX}/lib/pkgconfig/libzstd.pc"; \
         { \
@@ -1388,7 +1388,7 @@ RUN set -euo pipefail; \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
         ! -path '*/.git/*' -print0 \
     | while IFS= read -r -d '' file; do \
-        rel="${file#${SRC}/}"; \
+        rel="${file#"${SRC}"/}"; \
         install -D -m 0644 "${file}" "${DEST}/${rel}"; \
       done; \
     test -n "$(find "${DEST}" -type f -print -quit)"
@@ -1587,7 +1587,7 @@ RUN set -euo pipefail; \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
         ! -path '*/.git/*' -print0 \
     | while IFS= read -r -d '' file; do \
-        rel="${file#${SRC}/}"; \
+        rel="${file#"${SRC}"/}"; \
         install -D -m 0644 "${file}" "${DEST}/${rel}"; \
       done; \
     test -n "$(find "${DEST}" -type f -print -quit)"
@@ -1956,7 +1956,7 @@ RUN LOG="/build-logs/tor-source.log"; \
             --disable-unittests \
             --disable-fatal-warnings; \
         test -f Makefile; \
-        if grep -E '^LDFLAGS[[:space:]]*=' Makefile | grep -Eq '(^|[[:space:]])(-rdynamic|-Wl,--export-dynamic|--export-dynamic)([[:space:]]|$)'; then \
+        if grep -E '^LDFLAGS[[:space:]]*=' Makefile | grep -E '(^|[[:space:]])(-rdynamic|-Wl,--export-dynamic|--export-dynamic)([[:space:]]|$)' >/dev/null; then \
             test "${TOR_DEBUG_SYMBOLS}" = "1" || { echo "ERROR: unexpected export-all flag"; exit 1; }; \
         else \
             test "${TOR_DEBUG_SYMBOLS}" = "0" || { echo "ERROR: expected -rdynamic missing"; exit 1; }; \
@@ -2327,8 +2327,7 @@ RUN LOG="/build-logs/gcc-pgo-capabilities.log"; \
         printf '%s\n' "${TARGET_OPTIONS}" \
             | grep -E '(-march=|-mtune=|-maes|-mpclmul|-msse4\.2|-mpopcnt)' \
             || true; \
-        if ! printf '%s\n' "${TARGET_OPTIONS}" \
-            | grep -Eq '^[[:space:]]*-maes[[:space:]]+\[enabled\]'; then \
+        if ! grep -Eq '^[[:space:]]*-maes[[:space:]]+\[enabled\]' <<< "${TARGET_OPTIONS}"; then \
             echo "ERROR: GCC did not enable AES-NI for the production build"; \
             exit 1; \
         fi; \
@@ -2409,13 +2408,6 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         echo; \
         echo "LDFLAGS (configure/probe baseline):"; \
         printf '%s\n' "${BASE_LDFLAGS} ${PGO_LDFLAGS}"; \
-        TOR_RECORD_FLAG=""; \
-        LTO_RECORD_FLAGS=""; \
-        if [ "${PGO_OPT_RECORD}" = "1" ]; then \
-            TOR_RECORD_FLAG="-fsave-optimization-record"; \
-            LTO_RECORD_FLAGS="-save-temps -flto-report -fdump-ipa-all -fdump-ipa-inline-optimized-missed"; \
-        fi; \
-        MISMATCH_FLAG=""; [ "${NO_MISMATCH}" = "1" ] && MISMATCH_FLAG="-Wno-error=coverage-mismatch"; \
         echo "Final Tor LTO flags were added to src/app/include.am before autogen/configure."; \
         echo "Final Tor growth limits: --param=inline-unit-growth=${INLINE_UNIT_GROWTH} --param=ipa-cp-unit-growth=${IPA_CP_UNIT_GROWTH}"; \
         echo "Configure-generated global LDFLAGS are left unchanged."; \
@@ -2523,7 +2515,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         echo "Dynamic linkage:"; \
         TOR_LDD="$(env -u LD_LIBRARY_PATH ldd /usr/local/bin/tor)"; \
         printf '%s\n' "${TOR_LDD}"; \
-        if printf '%s\n' "${TOR_LDD}" | grep -q 'not found'; then \
+        if grep -q 'not found' <<< "${TOR_LDD}"; then \
             echo "ERROR: unresolved Tor runtime dependency"; \
             exit 1; \
         fi; \
@@ -2537,8 +2529,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
             | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')"; \
         echo "Direct Tor DT_NEEDED:"; \
         printf '%s\n' "${TOR_NEEDED}"; \
-        if printf '%s\n' "${TOR_NEEDED}" \
-            | grep -Eq '^(libevent[^[:space:]]*\.so|libz\.so|liblzma\.so|libzstd\.so)(\..*)?$'; then \
+        if grep -Eq '^(libevent[^[:space:]]*\.so|libz\.so|liblzma\.so|libzstd\.so)(\..*)?$' <<< "${TOR_NEEDED}"; then \
             echo "ERROR: Tor unexpectedly retained a dynamic dependency that must be integrated statically"; \
             exit 1; \
         fi; \
@@ -2547,7 +2538,7 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         test -s "${ZSTD_PREFIX}/lib/libzstd.a"; \
         test -s "${LIBEVENT_PREFIX}/lib/libevent.a"; \
         echo "OK: libevent + zlib + liblzma + libzstd are integrated into Tor"; \
-        if ! printf '%s\n' "${TOR_LDD}" | grep -Fq "${GLIBC_PREFIX}/lib/libc.so.6"; then \
+        if ! grep -Fq "${GLIBC_PREFIX}/lib/libc.so.6" <<< "${TOR_LDD}"; then \
             echo "ERROR: Tor is not using custom glibc libc.so.6"; \
             exit 1; \
         fi; \
@@ -2587,8 +2578,8 @@ RUN LOG="/build-logs/tor-pgo-build.log"; \
         if ! readelf -Ws /usr/local/bin/tor | awk '$5 == "GLOBAL" && $6 == "DEFAULT" && $7 ~ /^[0-9]+$/ && $8 ~ /^malloc(@|$)/ {print; found=1} END {exit !found}'; then \
             echo "ERROR: no defined global malloc symbol in Tor (check Tor linker and tcmalloc)"; exit 1; \
         fi; \
-        if readelf -Ws /usr/local/bin/tor \
-            | grep -Eq 'UND[[:space:]]+ENGINE_'; then \
+        TOR_SYMBOLS="$(readelf -Ws /usr/local/bin/tor)" || { echo "ERROR: unable to read Tor ELF symbols" >&2; exit 1; }; \
+        if grep -Eq 'UND[[:space:]]+ENGINE_' <<< "${TOR_SYMBOLS}"; then \
             echo "ERROR: Tor still imports removed OpenSSL ENGINE symbols"; \
             exit 1; \
         fi; \
@@ -2912,7 +2903,7 @@ RUN set -euo pipefail; \
             \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents' -o -iname '*.license' -o -ipath '*/licenses/*' \) \
             ! -path '*/.git/*' -print0 \
         | while IFS= read -r -d '' file; do \
-            rel="${file#${SRC}/}"; \
+            rel="${file#"${SRC}"/}"; \
             install -D -m 0644 "${file}" "${DEST}/${rel}"; \
           done; \
     }; \
@@ -3458,8 +3449,10 @@ FROM runtime-base AS runtime-content
 RUN set -euo pipefail; \
     if [ "${TOR_DEBUG_SYMBOLS}" = "0" ] && [ "${IMAGE_MINIMAL}" = "0" ]; then addr2line --version; \
     else \
-        ! command -v addr2line; \
-        if dpkg-query -W -f='${db:Status-Abbrev}' binutils 2>/dev/null | grep -q '^ii'; then \
+        if command -v addr2line >/dev/null 2>&1; then \
+            echo "ERROR: addr2line must not be present in minimal or dynamic export mode" >&2; exit 1; \
+        fi; \
+        if dpkg-query -W -f='${db:Status-Abbrev}' binutils 2>/dev/null | grep '^ii' >/dev/null; then \
             echo "ERROR: binutils must not be installed in minimal or dynamic export mode" >&2; exit 1; \
         fi; \
     fi
@@ -3633,7 +3626,7 @@ RUN set -euo pipefail; \
         build-essential binutils make cmake git; \
     do \
         if [ "${P}" = binutils ] && [ "${TOR_DEBUG_SYMBOLS}" = "0" ] && [ "${IMAGE_MINIMAL}" = "0" ]; then continue; fi; \
-        if dpkg-query -W -f='${db:Status-Abbrev}' "${P}" 2>/dev/null | grep -q '^ii'; then \
+        if dpkg-query -W -f='${db:Status-Abbrev}' "${P}" 2>/dev/null | grep '^ii' >/dev/null; then \
             echo "ERROR: forbidden build/legacy package present in runtime: ${P}" >&2; \
             exit 1; \
         fi; \
@@ -3712,7 +3705,7 @@ RUN LOG="/build-logs/runtime-validation.log"; \
         echo "Tor runtime linkage:"; \
         TOR_LDD="$(env -u LD_LIBRARY_PATH ldd /usr/bin/tor)"; \
         printf '%s\n' "${TOR_LDD}"; \
-        if printf '%s\n' "${TOR_LDD}" | grep -q 'not found'; then \
+        if grep -q 'not found' <<< "${TOR_LDD}"; then \
             echo "ERROR: unresolved Tor runtime dependency"; \
             exit 1; \
         fi; \
@@ -3726,14 +3719,12 @@ RUN LOG="/build-logs/runtime-validation.log"; \
         echo; \
         echo "Direct Tor DT_NEEDED entries:"; \
         printf '%s\n' "${TOR_NEEDED}"; \
-        if printf '%s\n' "${TOR_NEEDED}" \
-            | grep -Eq '^(libevent[^[:space:]]*\.so|libz\.so|liblzma\.so|libzstd\.so)(\..*)?$'; then \
+        if grep -Eq '^(libevent[^[:space:]]*\.so|libz\.so|liblzma\.so|libzstd\.so)(\..*)?$' <<< "${TOR_NEEDED}"; then \
             echo "ERROR: Tor has a dynamic dependency on libevent, zlib, liblzma or zstd"; \
             exit 1; \
         fi; \
         echo "No dynamic DT_NEEDED entry found for libevent, zlib, liblzma or zstd."; \
-        if ! printf '%s\n' "${TOR_LDD}" \
-            | grep -Fq "/opt/glibc/lib/libc.so.6"; then \
+        if ! grep -Fq "/opt/glibc/lib/libc.so.6" <<< "${TOR_LDD}"; then \
             echo "ERROR: runtime Tor is not using custom glibc"; \
             exit 1; \
         fi; \
@@ -3815,8 +3806,7 @@ RUN LOG="/build-logs/runtime-validation.log"; \
         ls -lh /usr/bin/webtunnel-server; \
         WEBTUNNEL_LDD="$(ldd /usr/bin/webtunnel-server 2>&1 || true)"; \
         printf '%s\n' "${WEBTUNNEL_LDD}"; \
-        if ! printf '%s\n' "${WEBTUNNEL_LDD}" \
-            | grep -Eq 'not a dynamic executable|statically linked'; then \
+        if ! grep -Eq 'not a dynamic executable|statically linked' <<< "${WEBTUNNEL_LDD}"; then \
             echo "ERROR: WebTunnel is unexpectedly dynamically linked"; \
             exit 1; \
         fi; \
@@ -4129,7 +4119,8 @@ for path in /usr/bin/addr2line /usr/bin/readelf /usr/bin/apt /usr/bin/apt-get /u
             /usr/bin/dpkg-query /opt/glibc/include /opt/glibc/bin /opt/glibc/sbin; do
     test ! -e "${root}${path}" && test ! -L "${root}${path}" || exit 1
 done
-if find "${root}/opt/glibc" -type f \( -name '*.a' -o -name '*.o' \) -print -quit | grep -q .; then
+GLIBC_DEV_FILE="$(find "${root}/opt/glibc" -type f \( -name '*.a' -o -name '*.o' \) -print -quit)" || { echo "ERROR: unable to inspect minimal glibc runtime" >&2; exit 1; }
+if [ -n "${GLIBC_DEV_FILE}" ]; then
     echo 'ERROR: glibc development files leaked into minimal runtime' >&2; exit 1
 fi
 echo 'Minimal rootfs assembled; retained ELF bytes unchanged.'
